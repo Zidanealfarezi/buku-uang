@@ -2,7 +2,7 @@ import { USERNAME, createUser, checkPassword, getUser, makeToken, guard } from '
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-// GET  /api/auth  (Bearer token)                          -> { username, name }
+// GET  /api/auth  (Bearer token)                          -> { username, name, token }
 // POST /api/auth { mode:"signup", name, username, password } -> { token, username, name }
 // POST /api/auth { mode:"login", username, password }        -> { token, username, name }
 export default async function handler(req, res) {
@@ -11,7 +11,7 @@ export default async function handler(req, res) {
     const u = guard(req, res); if (!u) return;
     const user = await getUser(u);
     if (!user) return res.status(401).json({ error: 'login' });
-    return res.json({ username: u, name: user.name });
+    return res.json({ username: u, name: user.name, token: makeToken(u) }); // renews the 60-day session
   }
   if (req.method !== 'POST') return res.status(405).end();
   const b = req.body || {};

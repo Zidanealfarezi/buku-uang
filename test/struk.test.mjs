@@ -1,0 +1,27 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+await import('../struk.js');const p=t=>globalThis.parseStruk(t,'2027-01-31');
+const has=(r,o)=>{for(const k in o)assert.equal(r[k],o[k],k)};
+test('Shopee rincian pesanan',()=>has(p(`Rincian Pesanan
+Pesanan Selesai
+No. Resi SPXID049812345678
+Toko Kabel Jaya
+Kabel Data Type C 2 Meter
+x1 Rp25.000
+Subtotal Produk Rp50.000
+Subtotal Pengiriman Rp12.000
+Voucher Shopee Digunakan -Rp7.000
+Total Pesanan Rp55.000
+Metode Pembayaran ShopeePay
+No. Pesanan 270105AB3CD4EF SALIN
+Waktu Pemesanan 05-01-2027 10:33
+Waktu Pembayaran 05-01-2027 10:34`),{total:55000,yakin:true,kode:'270105AB3CD4EF',resi:'SPXID049812345678',sumber:'Shopee',akun:'shopeepay',tanggal:'2027-01-05',kategori:'Belanja',jenis:'out'}));
+test('kode di baris bawah label, O terbaca di bagian tanggal',()=>has(p('No. Pesanan\n27O1O5QWER12TY\nTotal Pesanan\nRp 1.250.000'),{kode:'270105QWER12TY',total:1250000,tanggal:'2027-01-05'}));
+test('label paket tanpa harga tidak dianggap punya total',()=>has(p('Shopee Express\nResi: SPXID012345678901\nNo. Pesanan: 270110XYZ98765\nBerat: 250 gr'),{total:0,yakin:false,kode:'270110XYZ98765',sumber:'Shopee'}));
+test('ShopeePay transaksi',()=>has(p('ShopeePay\nPembayaran Berhasil\nRp23.500\nID Transaksi 1829304756102938\n12 Jan 2027 19:20'),{total:23500,yakin:true,kode:'1829304756102938',akun:'shopeepay',tanggal:'2027-01-12'}));
+test('SPayLater tidak memotong ShopeePay',()=>has(p('Total Pesanan Rp99.000\nMetode Pembayaran SPayLater\nNo. Pesanan 270108AAAA1111'),{paylater:true,akun:null,total:99000}));
+test('struk minimarket',()=>has(p('INDOMARET\nJL. RAYA BOGOR\n03.01.27-18:05\nAQUA 600ML 1 4.000 4,000\nROTI 12,500\nHARGA JUAL : 16,500\nTOTAL : 16,500\nTUNAI : 20,000\nKEMBALI : 3,500'),{total:16500,yakin:true,tanggal:'2027-01-03',akun:'cash',kategori:'Belanja',kode:''}));
+test('DANA kirim uang',()=>has(p('Transaksi Berhasil!\nKirim Uang ke BUDI\nTotal Bayar Rp150.000\nID Transaksi 2027010911121280010100166\nID DANA 0812'),{total:150000,sumber:'DANA',akun:'dana',kode:'2027010911121280010100166'}));
+test('Tokopedia',()=>has(p('Tokopedia\nNo. Invoice INV/20270109/MPL/4412345678\nTotal Belanja Rp88.000'),{kode:'INV/20270109/MPL/4412345678',total:88000,sumber:'Tokopedia'}));
+test('beberapa angka Rp tanpa kata total: ragu',()=>has(p('Kopi Rp18.000\nRoti Rp12.000'),{yakin:false,total:18000}));
+test('refund masuk',()=>has(p('Shopee\nPengembalian Dana\nJumlah Rp40.000'),{jenis:'in',total:40000}));
+test('foto bukan struk',()=>has(p('halo dunia'),{total:0,yakin:false,kode:''}));
