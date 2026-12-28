@@ -2,7 +2,7 @@ import { guard } from './_lib.js';
 
 // GET  /api/scan -> { enabled }
 // POST /api/scan { image, hariIni, keluar, masuk, akun } -> isi struk sebagai JSON
-// Urutan: GEMINI_API_KEY (gratis dari Google AI Studio), ANTHROPIC_API_KEY, lalu Vercel AI Gateway kalau AI_GATEWAY=1
+// Urutan: DEEPSEEK_API_KEY (langsung ke DeepSeek), GEMINI_API_KEY (gratis dari Google AI Studio), ANTHROPIC_API_KEY, lalu Vercel AI Gateway kalau AI_GATEWAY=1
 // (butuh kartu di akun Vercel). Tanpa semuanya, aplikasi membaca foto di HP.
 const GEMINI_MODEL = 'gemini-3.1-flash-lite';
 const GATEWAY_MODEL = 'deepseek/deepseek-v4.1-flash';
@@ -37,8 +37,9 @@ async function gemini(kunci, mime, data, tanya) {
 
 export default async function handler(req, res) {
   if (!guard(req, res)) return;
-  const key = process.env.ANTHROPIC_API_KEY;
-  const google = process.env.GEMINI_API_KEY;
+  const ds = (process.env.DEEPSEEK_API_KEY || '').trim();
+  const key = ds || process.env.ANTHROPIC_API_KEY;
+  const google = !ds && process.env.GEMINI_API_KEY;
   const oidc = process.env.AI_GATEWAY === '1' && (req.headers['x-vercel-oidc-token'] || process.env.VERCEL_OIDC_TOKEN);
   if (req.method === 'GET') return res.json({ enabled: !!(google || key || oidc) });
   if (req.method !== 'POST') return res.status(405).end();
@@ -53,12 +54,12 @@ export default async function handler(req, res) {
     console.log('scan ok gemini', JSON.stringify(g.pakai || {}));
     return kirimJson(g.teks);
   }
-  // Claude API dan AI Gateway memakai format pesan yang sama.
-  const kirim = tambahan => fetch(key ? 'https://api.anthropic.com/v1/messages' : 'https://ai-gateway.vercel.sh/v1/messages', {
+  // DeepSeek, Claude API, dan AI Gateway memakai format pesan yang sama.
+  const kirim = tambahan => fetch(ds ? 'https://api.deepseek.com/anthropic/v1/messages' : key ? 'https://api.anthropic.com/v1/messages' : 'https://ai-gateway.vercel.sh/v1/messages', {
     method: 'POST',
     headers: { 'anthropic-version': '2023-06-01', 'content-type': 'application/json', ...(key ? { 'x-api-key': key } : { authorization: 'Bearer ' + oidc }) },
     body: JSON.stringify({
-      model: process.env.SCAN_MODEL || (key ? 'claude-sonnet-5-5' : GATEWAY_MODEL),
+      model: process.env.SCAN_MODEL || (ds ? 'deepseek-flash' : key ? 'claude-sonnet-5-5' : GATEWAY_MODEL),
       max_tokens: 3000,
       ...tambahan,
       messages: [{ role: 'user', content: [

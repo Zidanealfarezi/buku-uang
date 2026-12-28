@@ -26,6 +26,7 @@ Pencatat uang pribadi berbentuk web app, dioptimalkan untuk iPhone, di-hosting d
 | `INITIAL_DATA` | tidak | JSON data awal untuk akun pertama yang didaftarkan |
 | `ALLOW_SIGNUP` | tidak | isi `0` untuk menutup pendaftaran akun baru |
 | `SESSION_SECRET` | tidak | kunci tanda tangan sesi (default diturunkan dari token Blob) |
+| `DEEPSEEK_API_KEY` | tidak | baca foto dengan DeepSeek langsung (saldo dari platform.deepseek.com) |
 | `GEMINI_API_KEY` | tidak | baca foto dengan Gemini, gratis dari aistudio.google.com |
 | `AI_GATEWAY` | tidak | isi `1` untuk memakai Vercel AI Gateway (butuh kartu di Vercel) |
 | `ANTHROPIC_API_KEY` | tidak | baca foto lewat Claude API; tanpa ini dipakai Vercel AI Gateway, lalu pembaca di HP |
