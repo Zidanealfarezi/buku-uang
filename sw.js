@@ -1,5 +1,5 @@
 // Supaya aplikasi tetap terbuka tanpa internet. Data dan foto (/api) tidak pernah disimpan di sini.
-const C='cashlog-2027-11',INTI=['/','/app.js','/struk.js','/manifest.webmanifest','/icon-180.png'];
+const C='cashlog-2027-12',INTI=['/','/app.js','/struk.js','/manifest.webmanifest','/icon-180.png'];
 addEventListener('install',e=>{e.waitUntil(caches.open(C).then(c=>c.addAll(INTI)));skipWaiting()});
 addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==C).map(x=>caches.delete(x)))).then(()=>clients.claim())));
 addEventListener('fetch',e=>{

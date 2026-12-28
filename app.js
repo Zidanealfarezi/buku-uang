@@ -74,7 +74,19 @@ const jatuh=()=>Object.entries(S.rutin).flatMap(([id,r])=>jadwal(r).filter(x=>!(
 
 /* ---------- tampilan ---------- */
 const fotoCache={};
-function render(){hitungBayar();renderHome();renderStat();renderHut();renderAkun();renderSelects();check()}
+/* foto profil */
+const isiProfil=()=>{const f=(S.atur.profil||{}).foto;return f?`<img data-m="${esc(f)}" alt=""${fotoCache[f]?` src="${fotoCache[f]}"`:''}>`:esc(ME?(ME.name||ME.username).trim().charAt(0).toUpperCase():'Rp')};
+function renderProfil(){const h=isiProfil(),a=$('meAv');if(a.dataset.h!==h){a.dataset.h=h;a.innerHTML=h}}
+function formProfil(){const f=(S.atur.profil||{}).foto;
+  dlg(ME?ME.name:'Profil',`<div class="pf"><div class="av">${isiProfil()}</div><label class="fb g" id="pfL"><input type="file" class="sr" id="pfF" accept="image/*">${IMG}<span>${f?'Ganti foto':'Pilih foto'}</span></label></div>${f?hapusB('Hapus foto'):''}`,()=>{});
+  dHapus=()=>{put('atur','profil',{});buangFoto([f]);toast('Foto dihapus')};
+  $('pfF').addEventListener('change',async e=>{const x=e.target.files[0];if(!x)return;const L=$('pfL');L.style.pointerEvents='none';L.querySelector('span').textContent='Mengunggah…';
+    try{const im=await buka(x),n=Math.min(im.naturalWidth,im.naturalHeight),c=document.createElement('canvas');c.width=c.height=400;c.getContext('2d').drawImage(im,(im.naturalWidth-n)/2,(im.naturalHeight-n)/2,n,n,0,0,400,400);
+      const image=c.toDataURL('image/jpeg',.85),{id}=await api('/api/media',{method:'POST',body:JSON.stringify({image})},60000);
+      fotoCache[id]=image;put('atur','profil',{foto:id});if(f)buangFoto([f]);tutup();toast('Foto profil terpasang')}
+    catch(err){L.style.pointerEvents='';L.querySelector('span').textContent='Pilih foto';toast('Gagal. Cek internet, lalu coba lagi')}})}
+$('meAv').addEventListener('click',()=>{if(ME)formProfil()});
+function render(){renderProfil();hitungBayar();renderHome();renderStat();renderHut();renderAkun();renderSelects();check()}
 const thumb=f=>`<button type="button" class="tb" data-foto="${esc(f)}" aria-label="Lihat foto"><img data-m="${esc(f)}" alt=""${fotoCache[f]?` src="${fotoCache[f]}"`:''}></button>`;
 function txRow(id,t){
   const cls=t.jenis,sign=t.jenis==='in'?'+':t.jenis==='out'?'−':'';
@@ -428,9 +440,9 @@ function setMode(m){lmode=m;for(const b of $('lseg').children)b.classList.toggle
   $('lswitch').innerHTML=m==='signup'?'Sudah punya akun? <button type="button" data-m="login">Masuk</button>':'Belum punya akun? <button type="button" data-m="signup">Daftar</button>';
   $('lockMsg').textContent=''}
 function lock(msg){$('lock').hidden=false;$('lockMsg').textContent=msg||'';$('lPass').value='';$('lPass2').value=''}
-function showMe(){if(!ME)return;$('greet').textContent=$('greet').textContent.split(',')[0]+', '+ME.name.split(' ')[0];$('meAv').textContent=(ME.name||ME.username).trim().charAt(0).toUpperCase()}
+function showMe(){if(!ME)return;$('greet').textContent=$('greet').textContent.split(',')[0]+', '+ME.name.split(' ')[0];renderProfil()}
 // Antrean yang belum terkirim sengaja tidak dihapus: dikirim setelah pemiliknya masuk lagi.
-function signOut(msg){TOKEN='';ME=null;OPS=[];clearTimeout(retry);ls.del('bukuUang.token');ls.del('bukuUang.me');ls.del(LK);S=full();closeAdd();tutup();render();$('meAv').textContent='Rp';setMode('login');lock(msg)}
+function signOut(msg){TOKEN='';ME=null;OPS=[];clearTimeout(retry);ls.del('bukuUang.token');ls.del('bukuUang.me');ls.del(LK);S=full();closeAdd();tutup();render();setMode('login');lock(msg)}
 const mauCatat=new URLSearchParams(location.search).has('catat');
 async function masuk(){$('lock').hidden=true;$('lPass').value=$('lPass2').value='';showMe();OPS=ls.get(OK(),[]);
   if(mauCatat&&akunSorted().length&&!$('addOv').classList.contains('show'))openAdd();
