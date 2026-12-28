@@ -2,7 +2,9 @@ import { guard } from './_lib.js';
 
 // GET  /api/scan -> { enabled }
 // POST /api/scan { image, hariIni, keluar, masuk, akun } -> isi struk sebagai JSON
-// Memakai ANTHROPIC_API_KEY kalau ada, kalau tidak Vercel AI Gateway dengan identitas project (tanpa kunci).
+// Urutan: GEMINI_API_KEY (gratis dari Google AI Studio), ANTHROPIC_API_KEY, lalu Vercel AI Gateway kalau AI_GATEWAY=1
+// (butuh kartu di akun Vercel). Tanpa semuanya, aplikasi membaca foto di HP.
+const GEMINI_MODEL = 'gemini-3.1-flash-lite';
 const GATEWAY_MODEL = 'deepseek/deepseek-v4.1-flash';
 const teks = (x, n) => String(x ?? '').replace(/[^\p{L}\p{N} &.,/()_-]/gu, '').slice(0, n);
 const daftar = x => (Array.isArray(x) ? x : []).slice(0, 40).map(k => teks(k, 24)).filter(Boolean);
@@ -22,17 +24,36 @@ function perintah(b) {
 - catatan: maksimal 60 karakter, nama toko dan isi belanja.`;
 }
 
+async function gemini(kunci, mime, data, tanya) {
+  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${process.env.SCAN_MODEL || GEMINI_MODEL}:generateContent`, {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': kunci },
+    body: JSON.stringify({ contents: [{ parts: [{ inline_data: { mime_type: mime, data } }, { text: tanya }] }], generationConfig: { responseMimeType: 'application/json', maxOutputTokens: 2000 } }),
+    signal: AbortSignal.timeout(30000),
+  }).catch(e => ({ ok: false, status: 0, text: async () => String(e) }));
+  if (!r.ok) return { salah: r.status, pesan: (await r.text()).slice(0, 300) };
+  const j = await r.json();
+  return { teks: (j.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join(''), pakai: j.usageMetadata };
+}
+
 export default async function handler(req, res) {
   if (!guard(req, res)) return;
   const key = process.env.ANTHROPIC_API_KEY;
-  const oidc = req.headers['x-vercel-oidc-token'] || process.env.VERCEL_OIDC_TOKEN;
-  if (req.method === 'GET') return res.json({ enabled: !!(key || oidc) });
+  const google = process.env.GEMINI_API_KEY;
+  const oidc = process.env.AI_GATEWAY === '1' && (req.headers['x-vercel-oidc-token'] || process.env.VERCEL_OIDC_TOKEN);
+  if (req.method === 'GET') return res.json({ enabled: !!(google || key || oidc) });
   if (req.method !== 'POST') return res.status(405).end();
-  if (!key && !oidc) return res.status(501).json({ error: 'off' });
+  if (!google && !key && !oidc) return res.status(501).json({ error: 'off' });
   const b = req.body || {};
   const m = typeof b.image === 'string' && b.image.match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/);
   if (!m) return res.status(400).json({ error: 'input' });
-  // Kedua layanan memakai format pesan yang sama.
+  const kirimJson = t => { try { return res.json(JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1))); } catch { console.error('scan json', t.slice(0, 200)); return res.status(422).json({ error: 'json' }); } };
+  if (google) {
+    const g = await gemini(google, m[1], m[2], perintah(b));
+    if (g.salah !== undefined) { console.error('scan gemini', g.salah, g.pesan); return res.status(502).json({ error: 'upstream', status: g.salah }); }
+    console.log('scan ok gemini', JSON.stringify(g.pakai || {}));
+    return kirimJson(g.teks);
+  }
+  // Claude API dan AI Gateway memakai format pesan yang sama.
   const kirim = tambahan => fetch(key ? 'https://api.anthropic.com/v1/messages' : 'https://ai-gateway.vercel.sh/v1/messages', {
     method: 'POST',
     headers: { 'anthropic-version': '2023-06-01', 'content-type': 'application/json', ...(key ? { 'x-api-key': key } : { authorization: 'Bearer ' + oidc }) },
@@ -54,6 +75,5 @@ export default async function handler(req, res) {
   const j = await r.json();
   const text = (j.content || []).filter(c => c.type === 'text').map(c => c.text).join('');
   console.log('scan ok', j.model, JSON.stringify(j.usage || {}));
-  try { return res.json(JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1))); }
-  catch { console.error('scan json', text.slice(0, 200)); return res.status(422).json({ error: 'json' }); }
+  return kirimJson(text);
 }
