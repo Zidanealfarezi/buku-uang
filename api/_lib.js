@@ -78,7 +78,7 @@ export async function checkPassword(username, password) {
 }
 
 /* ---------- session tokens (HMAC, 60 days) ---------- */
-const KEY = () => createHash('sha256').update('bukuuang-session:' + (process.env.SESSION_SECRET || process.env.BLOB_READ_WRITE_TOKEN || '')).digest();
+const KEY = () => createHash('sha256').update('cashlog-session-2:' + (process.env.SESSION_SECRET || process.env.BLOB_READ_WRITE_TOKEN || '')).digest();
 const b64 = s => Buffer.from(s).toString('base64url');
 export function makeToken(u) {
   const body = b64(JSON.stringify({ u, exp: Date.now() + 60 * 864e5 }));
