@@ -372,7 +372,9 @@ async function satuFoto(f,lapor){
   if(r.paylater&&r.total){const h='h'+uid(),o={app:/shopee/i.test(r.sumber||'')?'SPayLater':'Paylater',jml:r.total,tgl:'',ket:(r.catatan||'').slice(0,80),cek:true};if(r.kode)o.kode=r.kode;if(id)o.foto=id;put('hutang',h,o);return{st:'hutang',id:h}}
   const jenis=r.jenis,ak=cariAkun(r.akun)||terakhir(jenis),x=uid();
   const t={jenis,jml:r.total,tgl:r.tanggal||today(),[jenis==='in'?'ke':'dari']:ak,kat:kats(jenis).includes(r.kategori)?r.kategori:'Lainnya',ket:(r.catatan||'').slice(0,80),ts:Date.now(),cek:true};
-  for(const k of['kode','resi','sumber'])if(r[k])t[k]=r[k];if(id)t.foto=id;
+  for(const k of['kode','resi','sumber'])if(r[k])t[k]=r[k];
+  // Bukan struk (tidak ada jumlah maupun kode): perlakukan sebagai foto kenangan, tampil besar dan bisa ditambah.
+  if(id){if(!r.total&&!r.kode&&!r.resi)t.album=[id];else t.foto=id}
   put('tx',x,t);return{st:r.yakin&&r.total?'ok':'cek',id:x,t,tanpaFoto:!id}}
 for(const el of document.querySelectorAll('.fotoIn'))el.addEventListener('change',async e=>{
   const fs=[...e.target.files];e.target.value='';if(!fs.length)return;
