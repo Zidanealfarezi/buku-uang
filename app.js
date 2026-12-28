@@ -423,7 +423,7 @@ function showMe(){if(!ME)return;$('greet').textContent=$('greet').textContent.sp
 // Antrean yang belum terkirim sengaja tidak dihapus: dikirim setelah pemiliknya masuk lagi.
 function signOut(msg){TOKEN='';ME=null;OPS=[];clearTimeout(retry);ls.del('bukuUang.token');ls.del('bukuUang.me');ls.del(LK);S=full();closeAdd();tutup();render();$('meAv').textContent='Rp';setMode('login');lock(msg)}
 const mauCatat=new URLSearchParams(location.search).has('catat');
-async function masuk(){$('lock').hidden=true;showMe();OPS=ls.get(OK(),[]);
+async function masuk(){$('lock').hidden=true;$('lPass').value=$('lPass2').value='';showMe();OPS=ls.get(OK(),[]);
   if(mauCatat&&Object.keys(S.akun).length&&!$('addOv').classList.contains('show'))openAdd();
   await pull();scanCheck();
   if(mauCatat&&TOKEN&&!$('addOv').classList.contains('show')&&!masuk.sudah)openAdd();masuk.sudah=1;
