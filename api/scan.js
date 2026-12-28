@@ -3,7 +3,7 @@ import { guard } from './_lib.js';
 // GET  /api/scan -> { enabled }
 // POST /api/scan { image, hariIni, keluar, masuk, akun } -> isi struk sebagai JSON
 // Memakai ANTHROPIC_API_KEY kalau ada, kalau tidak Vercel AI Gateway dengan identitas project (tanpa kunci).
-const GATEWAY_MODEL = 'anthropic/claude-haiku-5.5';
+const GATEWAY_MODEL = 'deepseek/deepseek-v4.1-flash';
 const teks = (x, n) => String(x ?? '').replace(/[^\p{L}\p{N} &.,/()_-]/gu, '').slice(0, n);
 const daftar = x => (Array.isArray(x) ? x : []).slice(0, 40).map(k => teks(k, 24)).filter(Boolean);
 
@@ -33,22 +33,27 @@ export default async function handler(req, res) {
   const m = typeof b.image === 'string' && b.image.match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/);
   if (!m) return res.status(400).json({ error: 'input' });
   // Kedua layanan memakai format pesan yang sama.
-  const r = await fetch(key ? 'https://api.anthropic.com/v1/messages' : 'https://ai-gateway.vercel.sh/v1/messages', {
+  const kirim = tambahan => fetch(key ? 'https://api.anthropic.com/v1/messages' : 'https://ai-gateway.vercel.sh/v1/messages', {
     method: 'POST',
     headers: { 'anthropic-version': '2023-06-01', 'content-type': 'application/json', ...(key ? { 'x-api-key': key } : { authorization: 'Bearer ' + oidc }) },
     body: JSON.stringify({
       model: process.env.SCAN_MODEL || (key ? 'claude-sonnet-5-5' : GATEWAY_MODEL),
-      max_tokens: 1500,
+      max_tokens: 3000,
+      ...tambahan,
       messages: [{ role: 'user', content: [
         { type: 'image', source: { type: 'base64', media_type: m[1], data: m[2] } },
         { type: 'text', text: perintah(b) },
       ] }],
     }),
-    signal: AbortSignal.timeout(40000),
+    signal: AbortSignal.timeout(30000),
   }).catch(e => ({ ok: false, status: 0, text: async () => String(e) }));
+  // Tanpa "berpikir" dulu: lebih cepat dan murah. Kalau modelnya menolak pengaturan itu, ulangi tanpa pengaturan.
+  let r = await kirim({ thinking: { type: 'disabled' } });
+  if (r.status === 400) r = await kirim({});
   if (!r.ok) { console.error('scan', r.status, (await r.text()).slice(0, 300)); return res.status(502).json({ error: 'upstream', status: r.status }); }
   const j = await r.json();
   const text = (j.content || []).filter(c => c.type === 'text').map(c => c.text).join('');
+  console.log('scan ok', j.model, JSON.stringify(j.usage || {}));
   try { return res.json(JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1))); }
   catch { console.error('scan json', text.slice(0, 200)); return res.status(422).json({ error: 'json' }); }
 }
