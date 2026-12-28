@@ -22,7 +22,10 @@ const BAGIAN=/information|informasi|payment details|rincian|detail (transaksi|pe
 function buangIklan(lines){let iklan=false;return lines.filter(l=>{if(IKLAN.test(l))iklan=true;else if(iklan&&BAGIAN.test(l))iklan=false;return!iklan})}
 // Empat digit setelah 9360 pada nomor PAN pelanggan QRIS menunjukkan aplikasi pembayarnya.
 const PENERBIT={'0918':['shopeepay','ShopeePay'],'0915':['dana','DANA'],'0914':['gopay','GoPay'],'0912':['ovo','OVO']};
-function penerbit(all){const m=all.match(/customer\s*pan\D{0,6}9360\s?(\d{4})/)||all.match(/pan pelanggan\D{0,6}9360\s?(\d{4})/);return m&&PENERBIT[m[1]]||null}
+function penerbit(all){
+  // Digit pertama sering salah baca (8360, 0360), jadi yang dicocokkan 360 + kode penerbit.
+  for(const x of all.match(/(?:customer|pelanggan)[^\d]{0,12}\d?360\s?09\d\d\s?\d{5,}/g)||[]){const k=x.match(/360\s?(09\d\d)/)[1];if(PENERBIT[k])return PENERBIT[k]}
+  return /skip payment verification|lewati verifikasi pembayaran/.test(all)?PENERBIT['0918']:null}
 function penerima(lines){for(let i=0;i<lines.length;i++){const m=lines[i].match(/^(?:to|ke|kepada|penerima|merchant|nama merchant|dibayar ke|bayar ke)\b\s*:?\s*(.*)$/i);if(!m||/^(pan|id)\b/i.test(m[1]))continue;
   const n=m[1].replace(/[^\w &.'-]/g,' ').replace(/\s+/g,' ').replace(/^(?:\S{1,2}\s)+(?=\S{3})/,'').trim();if(/[a-z]{3}/i.test(n)&&!uang(n).length)return n.slice(0,40)}return ''}
 

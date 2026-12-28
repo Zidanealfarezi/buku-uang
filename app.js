@@ -337,9 +337,11 @@ async function ocr(im,lapor){tessP=tessP||muat('https://cdn.jsdelivr.net/npm/tes
   ocr.log=m=>lapor(m.status==='recognizing text'?'Membaca foto… '+Math.round(m.progress*100)+'%':'Menyiapkan pembaca foto…');
   if(!worker)worker=await Tesseract.createWorker('eng',1,{logger:m=>ocr.log(m)});
   const c=siapOCR(im),lihat=async m=>{await worker.setParameters({tessedit_pageseg_mode:m});return parseStruk((await worker.recognize(c)).data.text,today())};
-  const r=await lihat('6');if(r.yakin&&(r.total||r.kode))return r;
-  const r2=await lihat('3');if(r2.yakin||(!r.total&&r2.total))return{...r2,kode:r2.kode||r.kode,resi:r2.resi||r.resi,tanggal:r2.tanggal||r.tanggal};
-  return{...r,kode:r.kode||r2.kode,resi:r.resi||r2.resi}}
+  // Dua cara baca saling melengkapi: yang yakin soal jumlah dipakai, isian yang kosong diambil dari satunya.
+  const r=await lihat('6');if(r.yakin&&r.total&&r.akun)return r;
+  const r2=await lihat('3'),[A,B]=(!r.yakin&&r2.yakin)||(!r.total&&r2.total)?[r2,r]:[r,r2];
+  const h={...A};for(const k of['kode','resi','tanggal','akun','sumber'])if(!h[k]&&!(k==='akun'&&B.paylater))h[k]=B[k];
+  h.paylater=A.paylater||B.paylater;if(h.paylater)h.akun=null;return h}
 async function baca(im,image,lapor){
   if(sampler)try{lapor('Membaca foto…');
     const r=await api('/api/scan',{method:'POST',body:JSON.stringify({image,hariIni:today(),keluar:kats('out'),masuk:kats('in'),akun:akunSorted().map(([id,a])=>({id,nama:a.nama}))})},45000),s=x=>typeof x==='string'?x.trim():'';
