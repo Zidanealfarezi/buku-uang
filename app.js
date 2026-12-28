@@ -136,7 +136,7 @@ function renderStat(){
   $('cats2').innerHTML=(ks.length?ks.map(k=>{const v=r.c[k]||0,b=n0(B[k]),q=b?v/b:v/cm;return`<button class="catr${b&&v>b?' over':b&&q>=.8?' near':''}" data-batas="${esc(k)}"${th?' disabled':''}><div class="h"><span>${esc(k)}</span><span>${rp(v)}</span></div><div class="tr"><i style="width:${Math.min(100,q*100)}%"></i></div>${b?`<small>${v>b?'Lewat '+rp(v-b)+' dari batas ':'Sisa '+rp(b-v)+' dari batas '}${rp(b)}</small>`:''}</button>`}).join(''):'<p class="hint">Belum ada pengeluaran di periode ini.</p>')+(th?'':'<p class="hint">Ketuk kategori untuk memasang batas belanja bulanan.</p><button type="button" class="pill more" data-batas="">+ Pasang batas</button>');
   renderRiw();
 }
-const FIL={semua:['Semua',()=>1],kode:['Ada kode',t=>t.kode||t.resi],shopee:['Shopee',t=>t.sumber==='Shopee'],foto:['Ada foto',t=>t.foto],cek:['Perlu dicek',t=>t.cek]};
+const FIL={semua:['Semua',()=>1],kode:['Ada kode',t=>t.kode||t.resi],shopee:['Shopee',t=>/^Shopee/.test(t.sumber||'')],foto:['Ada foto',t=>t.foto],cek:['Perlu dicek',t=>t.cek]};
 function renderRiw(){
   $('fil').innerHTML=Object.entries(FIL).map(([k,[n]])=>`<button class="pill${k===filt?' on':''}" data-fil="${k}">${n}</button>`).join('');
   const q=$('q').value.trim().toLowerCase(),qd=/^(rp)?[\d.\s]+$/i.test(q)?q.replace(/\D/g,''):'',luas=q||filt!=='semua';
@@ -320,7 +320,7 @@ function buka(f){return new Promise((ok,no)=>{const im=new Image(),u=URL.createO
 function kanvas(im,k){const c=document.createElement('canvas');c.width=Math.round(im.naturalWidth*k);c.height=Math.round(im.naturalHeight*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);return c}
 function kecil(im){const k=Math.min(1,1100/im.naturalWidth,2600/im.naturalHeight);return kanvas(im,k).toDataURL('image/jpeg',.8)}
 // Abu-abu lalu cahaya diratakan: tiap petak dibagi terang kertas di sekitarnya, jadi bayangan tangan tidak menghapus tulisan.
-function siapOCR(im){const c=kanvas(im,Math.min(1.8,1800/im.naturalWidth,4200/im.naturalHeight)),W=c.width,H=c.height,x=c.getContext('2d',{willReadFrequently:true}),I=x.getImageData(0,0,W,H),p=I.data,h=new Uint32Array(256),N=W*H;
+function siapOCR(im){const c=kanvas(im,Math.min(3,1800/im.naturalWidth,4200/im.naturalHeight)),W=c.width,H=c.height,x=c.getContext('2d',{willReadFrequently:true}),I=x.getImageData(0,0,W,H),p=I.data,h=new Uint32Array(256),N=W*H;
   const g=new Uint8Array(N);for(let i=0,j=0;j<N;i+=4,j++){g[j]=(p[i]*77+p[i+1]*150+p[i+2]*29)>>8;h[g[j]]++}
   const pct=q=>{let a=0,k=0;while((a+=h[k])<N*q&&k<255)k++;return k};
   if(pct(.85)<.4*pct(.99))for(let j=0;j<N;j++)g[j]=255-g[j]; // layar mode gelap
@@ -337,8 +337,8 @@ async function ocr(im,lapor){tessP=tessP||muat('https://cdn.jsdelivr.net/npm/tes
   ocr.log=m=>lapor(m.status==='recognizing text'?'Membaca foto… '+Math.round(m.progress*100)+'%':'Menyiapkan pembaca foto…');
   if(!worker)worker=await Tesseract.createWorker('eng',1,{logger:m=>ocr.log(m)});
   const c=siapOCR(im),lihat=async m=>{await worker.setParameters({tessedit_pageseg_mode:m});return parseStruk((await worker.recognize(c)).data.text,today())};
-  const r=await lihat('3');if(r.yakin&&(r.total||r.kode))return r;
-  const r2=await lihat('6');if(r2.yakin||(!r.total&&r2.total))return{...r2,kode:r2.kode||r.kode,resi:r2.resi||r.resi,tanggal:r2.tanggal||r.tanggal};
+  const r=await lihat('6');if(r.yakin&&(r.total||r.kode))return r;
+  const r2=await lihat('3');if(r2.yakin||(!r.total&&r2.total))return{...r2,kode:r2.kode||r.kode,resi:r2.resi||r.resi,tanggal:r2.tanggal||r.tanggal};
   return{...r,kode:r.kode||r2.kode,resi:r.resi||r2.resi}}
 async function baca(im,image,lapor){
   if(sampler)try{lapor('Membaca foto…');

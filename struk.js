@@ -16,17 +16,27 @@ const SHOPEE_ID=/\b([2Z][0-9OIL]{5}[A-Z0-9]{8})\b/;
 const rapikanShopee=k=>k.slice(0,6).replace(/O/g,'0').replace(/[IL]/g,'1').replace(/Z/g,'2')+k.slice(6);
 const tglShopee=k=>{const m=k.match(/^(2\d)(\d\d)(\d\d)[A-Z0-9]{8}$/);return m&&+m[2]>=1&&+m[2]<=12&&+m[3]>=1&&+m[3]<=31?`20${m[1]}-${m[2]}-${m[3]}`:null};
 
+// Iklan di layar pembayaran ("You might also like") punya harga sendiri, jadi dibuang sampai bagian rincian berikutnya.
+const IKLAN=/might also like|you may (also )?like|mungkin (kamu|anda) suka|(kamu|anda) mungkin (juga )?suka|rekomendasi (untuk|buat)|promo (untuk|spesial)|recommended for/i;
+const BAGIAN=/information|informasi|payment details|rincian|detail (transaksi|pembayaran|pesanan)|\brrn\b|merchant pan|no\.? pesanan/i;
+function buangIklan(lines){let iklan=false;return lines.filter(l=>{if(IKLAN.test(l))iklan=true;else if(iklan&&BAGIAN.test(l))iklan=false;return!iklan})}
+// Empat digit setelah 9360 pada nomor PAN pelanggan QRIS menunjukkan aplikasi pembayarnya.
+const PENERBIT={'0918':['shopeepay','ShopeePay'],'0915':['dana','DANA'],'0914':['gopay','GoPay'],'0912':['ovo','OVO']};
+function penerbit(all){const m=all.match(/customer\s*pan\D{0,6}9360\s?(\d{4})/)||all.match(/pan pelanggan\D{0,6}9360\s?(\d{4})/);return m&&PENERBIT[m[1]]||null}
+function penerima(lines){for(let i=0;i<lines.length;i++){const m=lines[i].match(/^(?:to|ke|kepada|penerima|merchant|nama merchant|dibayar ke|bayar ke)\b\s*:?\s*(.*)$/i);if(!m||/^(pan|id)\b/i.test(m[1]))continue;
+  const n=m[1].replace(/[^\w &.'-]/g,' ').replace(/\s+/g,' ').replace(/^(?:\S{1,2}\s)+(?=\S{3})/,'').trim();if(/[a-z]{3}/i.test(n)&&!uang(n).length)return n.slice(0,40)}return ''}
+
 function bacaKode(lines){
   let kode='',resi='';
-  const LAB=/(?:\b(?:no|nomor|id|kode|nomer)\b\.?\s*(?:pesanan|order|transaksi|referensi|ref|pembayaran|invoice|nota|struk|trx)\b\.?|\border\s*(?:id|no)\b\.?|\binvoice\b|\bno\.?\s*ref\b\.?)\s*(?:shopee(?:pay)?)?/i;
-  const ambil=s=>{for(const m of s.toUpperCase().matchAll(/[A-Z0-9][A-Z0-9/-]{5,39}/g)){const t=m[0].replace(/[/-]+$/,'');if((t.match(/\d/g)||[]).length>=4&&!/^\d{1,4}[-/]\d{1,2}[-/]\d{1,4}$/.test(t))return t}return ''};
+  const LAB=/(?:\b(?:no|nomor|id|kode|nomer)\b\.?\s*(?:pesanan|order|transaksi|referensi|ref|pembayaran|invoice|nota|struk|trx)\b\.?|\border\s*(?:id|no)\b\.?|\binvoice\b|\bno\.?\s*ref\b\.?|\b(?:transaction|reference|payment)\s*(?:id|no|number)\b\.?|\brrn\b)\s*(?:shopee(?:pay)?)?/i;
+  const ambil=(s,min=4)=>{for(const m of s.toUpperCase().matchAll(/[A-Z0-9][A-Z0-9/-]{5,39}/g)){const t=m[0].replace(/[/-]+$/,'');if((t.match(/\d/g)||[]).length>=min&&(min>3||t.length>=8)&&!/^\d{1,4}[-/]\d{1,2}[-/]\d{1,4}$/.test(t))return t}return ''};
   for(let i=0;i<lines.length;i++){
     const r=lines[i].toUpperCase().match(/\b(SPX\s?[I1L]D\s?[0-9O]{8,})\b/);
     if(r&&!resi)resi=r[1].replace(/\s/g,'').replace(/^SPX[1L]D/,'SPXID').replace(/O/g,'0');
     if(!resi&&/\bresi\b/i.test(lines[i]))resi=ambil(lines[i].replace(/^.*?\bresi\b/i,''))||(i+1<lines.length&&!LAB.test(lines[i+1])?ambil(lines[i+1]):'');
     if(kode)continue;
     const m=lines[i].match(LAB);if(!m)continue;
-    kode=ambil(lines[i].slice(m.index+m[0].length))||(i+1<lines.length?ambil(lines[i+1]):'');
+    const min=/rrn/i.test(m[0])?1:4;kode=ambil(lines[i].slice(m.index+m[0].length),min)||(min>3&&i+1<lines.length?ambil(lines[i+1]):'');
   }
   if(!kode)for(const l of lines){const m=l.toUpperCase().match(SHOPEE_ID);if(m&&/[A-Z]/.test(m[1].slice(6))&&tglShopee(rapikanShopee(m[1]))){kode=m[1];break}}
   if(SHOPEE_ID.test(kode)&&kode.length===14){const k=rapikanShopee(kode);if(tglShopee(k))kode=k}
@@ -42,7 +52,7 @@ function bacaTanggal(low,hariIni){
     if((m=l.match(/\b(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{4}|\d{2})\b(?![.,]\d)/)))return iso(m[3],m[2],m[1]);
     if((m=l.match(/\b(\d{1,2})[\s-]+([a-z]{3})[a-z]*\.?,?[\s-]+(\d{4}|\d{2})\b/))&&BL[m[2]])return iso(m[3],BL[m[2]],m[1]);
     return null};
-  const prio=[/waktu pembayaran|tanggal transaksi|waktu transaksi|tanggal bayar/,/waktu pemesanan|waktu pesanan|tanggal/];
+  const prio=[/payment time|paid (at|on)|waktu pembayaran|tanggal transaksi|waktu transaksi|tanggal bayar/,/waktu pemesanan|waktu pesanan|tanggal/];
   for(const p of prio)for(let i=0;i<low.length;i++)if(p.test(low[i])){const t=satu(low[i])||(i+1<low.length&&satu(low[i+1]));if(t)return t}
   for(const l of low){const t=satu(l);if(t)return t}
   return null;
@@ -58,11 +68,12 @@ const CAT=[
   [/indomaret|alfamart|alfamidi|superindo|hypermart|lotte|transmart|tokopedia|shopee|lazada|blibli|tiktok shop|minimarket|toko/,'Belanja']];
 
 function parseStruk(text,hariIni){
-  const lines=String(text||'').split(/\n+/).map(l=>l.replace(/\s+/g,' ').trim()).filter(Boolean);
+  const lines=buangIklan(String(text||'').split(/\n+/).map(l=>l.replace(/\s+/g,' ').trim()).filter(Boolean));
   const low=lines.map(l=>l.toLowerCase()),all=low.join(' ');
   const {kode,resi}=bacaKode(lines);
-  const BAD=/diskon|disc\b|voucher|hemat|cashback|koin|poin|point|ppn|dpp|pajak|\btax\b|npwp|telp|kembali|change|sub\s*total|total (item|qty|barang)|ongkir|ongkos|pengiriman|biaya|admin|saldo/;
-  const KEYS=[/grand\s*total/,/total\s*(pesanan|bayar|belanja|pembayaran|tagihan|harga|transaksi|dibayar|transfer)/,/(jumlah|nominal)\s*(bayar|transfer|dibayar|pembayaran|transaksi|uang)?/,/\btotal\b/,/tagihan|dibayar|pembayaran|\bcod\b/];
+  const BAD=/diskon|disc\b|voucher|hemat|cashback|koin|poin|point|ppn|dpp|pajak|\btax\b|npwp|telp|kembali|change|sub\s*total|total (item|qty|barang)|ongkir|ongkos|cashless|pengiriman|biaya|admin|saldo/;
+  const bayar=penerbit(all),ke=penerima(lines);
+  const KEYS=[/you paid|amount paid|total paid|total payment|total amount|(kamu|anda) (mem)?bayar/,/grand\s*total/,/total\s*(pesanan|bayar|belanja|pembayaran|tagihan|harga|transaksi|dibayar|transfer)/,/(jumlah|nominal)\s*(bayar|transfer|dibayar|pembayaran|transaksi|uang)?/,/\btotal\b/,/tagihan|dibayar|pembayaran|\bcod\b/];
   let total=0,yakin=false;
   for(const k of KEYS){
     for(let i=0;i<low.length&&!total;i++){
@@ -80,11 +91,11 @@ function parseStruk(text,hariIni){
     else{const x=lines.flatMap((l,i)=>BAD.test(low[i])?[]:uang(l));if(x.length)total=Math.max(...x)}
   }
   const shopee=/shopee|\bspx|spaylater/.test(all)||/^SPXID/.test(resi)||(kode.length===14&&!!tglShopee(kode)&&/[A-Z]/.test(kode));
-  const sumber=shopee?'Shopee':/tokopedia|^inv\//i.test(all+' '+kode)?'Tokopedia':/tiktok/.test(all)?'TikTok Shop':/lazada/.test(all)?'Lazada':/\bdana\b/.test(all)&&/id transaksi|id dana|dana id/.test(all)?'DANA':/gopay|gojek/.test(all)?'Gojek':'';
+  const sumber=bayar?bayar[1]:shopee?'Shopee':/tokopedia|^inv\//i.test(all+' '+kode)?'Tokopedia':/tiktok/.test(all)?'TikTok Shop':/lazada/.test(all)?'Lazada':/\bdana\b/.test(all)&&/id transaksi|id dana|dana id/.test(all)?'DANA':/gopay|gojek/.test(all)?'Gojek':'';
   const paylater=/spay\s?later|paylater/.test(all);
   const jenis=/dana masuk|diterima dari|terima dari|uang masuk|top ?up berhasil|kamu menerima|pengembalian dana|refund/.test(all)?'in':'out';
-  const akun=paylater?null:/shopee\s?pay|\bspay\b/.test(all)?'shopeepay':sumber!=='Shopee'&&/\bdana\b/.test(all)&&!/dana cicil|dana instan/.test(all)?'dana':/\btunai\b|\bcash\b|\bcod\b|bayar di tempat/.test(all)?'cash':null;
-  const toko=sumber||(lines.find((l,i)=>/[a-z]{3,}/i.test(l)&&!uang(l).length&&!/^\d/.test(l)&&!/rincian|detail|berhasil|selesai/.test(low[i]))||'').replace(/[^\w &.'-]/g,'').trim().slice(0,40);
+  const akun=paylater?null:bayar?bayar[0]:/shopee\s?pay|\bspay\b/.test(all)?'shopeepay':sumber!=='Shopee'&&/\bdana\b/.test(all)&&!/dana cicil|dana instan/.test(all)?'dana':/\btunai\b|\bcash\b|\bcod\b|bayar di tempat/.test(all)?'cash':null;
+  const toko=ke||(bayar?'':sumber)||(lines.find((l,i)=>/[a-z]{3,}/i.test(l)&&!uang(l).length&&!/^\d/.test(l)&&!/rincian|detail|berhasil|selesai|payment|verification|split bill/.test(low[i]))||'').replace(/[^\w &.'-]/g,'').trim().slice(0,40);
   const tanggal=bacaTanggal(low,hariIni)||(shopee&&kode.length===14?tglShopee(kode):null);
   return {total,yakin,tanggal,toko,sumber,kode,resi,paylater,jenis,akun,kategori:jenis==='in'?'Lainnya':(CAT.find(([r])=>r.test(all))||[,'Lainnya'])[1],catatan:toko};
 }

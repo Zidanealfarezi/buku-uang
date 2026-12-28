@@ -25,3 +25,18 @@ test('Tokopedia',()=>has(p('Tokopedia\nNo. Invoice INV/20270109/MPL/4412345678\n
 test('beberapa angka Rp tanpa kata total: ragu',()=>has(p('Kopi Rp18.000\nRoti Rp12.000'),{yakin:false,total:18000}));
 test('refund masuk',()=>has(p('Shopee\nPengembalian Dana\nJumlah Rp40.000'),{jenis:'in',total:40000}));
 test('foto bukan struk',()=>has(p('halo dunia'),{total:0,yakin:false,kode:''}));
+test('ShopeePay QRIS bahasa Inggris, harga iklan diabaikan',()=>has(p(`10.43
+Rp 1.110
+Skip Payment Verification
+Payment Details
+To @ IDCLOUDHOST
+Payment Time 28 Dec 2026, 10:28AM
+You Paid Rp1.110
+You might also like
+Token PLN Point Coffee -
+Rp99.800 View more
+External Information
+RRN AX4U1MMQPAZJ
+Merchant PAN 9360085804966886741
+Customer PAN 9360091830301989854
+Terminal ID A01`),{total:1110,yakin:true,kode:'AX4U1MMQPAZJ',akun:'shopeepay',sumber:'ShopeePay',toko:'IDCLOUDHOST',tanggal:'2026-12-28',kategori:'Lainnya'}));
