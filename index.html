@@ -167,11 +167,12 @@ nav .add svg{width:26px;height:26px}
 /* --- versi 2027 --- */
 .toast{width:max-content;max-width:min(488px,calc(100vw - 32px))}.toast span{flex:1}.toast button{flex:none}
 textarea,input[type=search],input[type=month]{width:100%;min-height:46px;border:0;background:var(--soft);color:var(--ink);border-radius:14px;padding:0 12px;font-size:16px}
-.shot{display:flex;align-items:center;gap:12px;background:var(--card);border-radius:24px;padding:12px 14px;margin-top:12px;cursor:pointer}
-.shot .cam{width:48px;height:48px;border-radius:16px;background:var(--btn);color:#fff;display:grid;place-items:center;flex:none}.shot .cam svg{width:24px;height:24px}
-.shot b{display:block;line-height:1.3}.shot small{color:var(--mute);font-size:12px;display:block;line-height:1.4}
-.shot[aria-busy=true]{pointer-events:none}.shot[aria-busy=true] .cam{opacity:.5}
-.shot:focus-within{outline:2px solid var(--btn);outline-offset:2px}
+.shot{background:var(--card);border-radius:24px;padding:16px;margin-top:12px}
+.shot b{display:block;line-height:1.3}.shot small{color:var(--mute);font-size:12px;display:block;line-height:1.4;margin-top:2px}
+.fotob{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.shot .fotob{margin-top:12px}
+.fb{position:relative;display:flex;align-items:center;justify-content:center;gap:8px;min-height:50px;border-radius:16px;background:var(--soft);font-weight:700;font-size:15px;cursor:pointer}.fb.g{background:var(--btn);color:#fff}.fb svg{width:22px;height:22px}
+.fb:focus-within{outline:2px solid var(--btn);outline-offset:2px}
+.shot[aria-busy=true] .fotob{opacity:.45;pointer-events:none}
 .sr{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}
 .it .t{cursor:pointer;border:0;background:none;color:inherit;text-align:left;padding:0;font-size:15px;line-height:1.45}
 .it .t div,.debt .t div{overflow-wrap:anywhere}.it .t small{display:block;overflow-wrap:anywhere}
@@ -220,7 +221,7 @@ textarea,input[type=search],input[type=month]{width:100%;min-height:46px;border:
       </div>
       <div class="ring" title="Hutang yang sudah lunas"><svg viewBox="0 0 84 84"><circle cx="42" cy="42" r="34" fill="none" stroke="#ffffff99" stroke-width="10"/><circle id="ringC" cx="42" cy="42" r="34" fill="none" stroke="#1f7a3a" stroke-width="10" stroke-linecap="round" stroke-dasharray="0 214"/></svg><div><span id="ringP">0%</span><small>lunas</small></div></div>
     </div>
-    <label class="shot" id="shot"><input type="file" id="shotF" class="sr" accept="image/*" multiple aria-label="Foto, langsung tersimpan"><span class="cam"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></span><span><b id="shotT">Foto, langsung tersimpan</b><small id="shotM">Struk, nota, atau kode transaksi Shopee. Bisa beberapa foto sekaligus.</small></span></label>
+    <div class="shot" id="shot"><b id="shotT">Foto, langsung tersimpan</b><small id="shotM" role="status">Struk, nota, atau kode transaksi Shopee. Dari galeri bisa beberapa sekaligus.</small><div class="fotob"><label class="fb g"><input type="file" class="sr fotoIn" accept="image/*" capture="environment"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Kamera</label><label class="fb"><input type="file" class="sr fotoIn" accept="image/*" multiple><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="15" rx="3"/><circle cx="9" cy="11" r="2"/><path d="m21 16-5-5-9 9"/></svg>Galeri</label></div></div>
     <div id="todo"></div>
     <div class="chips" id="chips"></div>
     <div class="two" id="tiles"></div>
@@ -272,6 +273,7 @@ textarea,input[type=search],input[type=month]{width:100%;min-height:46px;border:
   <div class="grab"></div>
   <h2><span id="addT">Catat transaksi</span> <button type="button" class="x" id="addX" aria-label="Tutup">×</button></h2>
   <form id="form" autocomplete="off">
+    <div id="fotoForm"><div class="fotob"><label class="fb g"><input type="file" class="sr fotoIn" accept="image/*" capture="environment"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Kamera</label><label class="fb"><input type="file" class="sr fotoIn" accept="image/*" multiple><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="15" rx="3"/><circle cx="9" cy="11" r="2"/><path d="m21 16-5-5-9 9"/></svg>Galeri</label></div><p class="hint" style="margin-bottom:12px">Foto langsung tersimpan, atau isi sendiri di bawah.</p></div>
     <div class="prev" id="scanPrev" hidden></div>
     <div class="seg" id="seg">
       <button type="button" data-t="out" class="on">Keluar</button>

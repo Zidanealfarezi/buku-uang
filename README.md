@@ -26,8 +26,8 @@ Pencatat uang pribadi berbentuk web app, dioptimalkan untuk iPhone, di-hosting d
 | `INITIAL_DATA` | tidak | JSON data awal untuk akun pertama yang didaftarkan |
 | `ALLOW_SIGNUP` | tidak | isi `0` untuk menutup pendaftaran akun baru |
 | `SESSION_SECRET` | tidak | kunci tanda tangan sesi (default diturunkan dari token Blob) |
-| `ANTHROPIC_API_KEY` | tidak | mengaktifkan fitur Foto struk |
-| `SCAN_MODEL` | tidak | model untuk Foto struk (default `claude-sonnet-5-5`) |
+| `ANTHROPIC_API_KEY` | tidak | baca foto lewat Claude API; tanpa ini dipakai Vercel AI Gateway, lalu pembaca di HP |
+| `SCAN_MODEL` | tidak | model pembaca foto |
 
 ## Lupa password
 Hapus file `bukuuang/users/<username>.json` dari Blob store (dashboard Vercel → Storage → Blob), lalu daftar ulang dengan username yang sama. Data di `bukuuang/data/<username>.json` tidak ikut terhapus.

@@ -102,6 +102,7 @@ function renderHome(){
   for(const[id,d]of H.slice(0,3))h+=`<div class="due"><div class="t"><b>${esc(d.app)}</b><small>${tempo(d)} · ${rp(sisa(id,d))}</small></div><button class="mini g" data-pay="${esc(id)}">Bayar</button></div>`;
   if(H.length>3)h+=`<button class="pill more" data-go="hut">${H.length-3} tagihan lagi</button>`;
   if(cek)h+=`<div class="due"><div class="t"><b>${cek} hasil foto perlu dicek</b><small>Pastikan jumlahnya sesuai</small></div><button class="mini" data-cek>Lihat</button></div>`;
+  if(akunSorted().length&&akunSorted().every(([,a])=>!n0(a.awal))&&!Object.values(S.tx).some(t=>t.jenis==='in'))h+='<div class="due"><div class="t"><b>Isi saldo awal</b><small>Supaya uang siap pakai sesuai aslinya</small></div><button class="mini" data-go="akun">Isi</button></div>';
   $('todo').innerHTML=h?`<div class="card"><b>Perlu dikonfirmasi</b>${h}</div>`:'';
   // minggu
   const s=dt(sel),mon=new Date(s);mon.setDate(s.getDate()-((s.getDay()+6)%7));
@@ -188,6 +189,9 @@ $('pPrev').addEventListener('click',()=>setPer(per,geser(cur,-1)));$('pNext').ad
 $('q').addEventListener('input',()=>{showN=30;renderRiw()});
 
 /* ---------- form catat ---------- */
+// Akun baru yang masih kosong langsung bisa dipakai: tiga akun umum dibuat dengan saldo 0.
+function siapAkun(){if(Object.keys(S.akun).length)return;
+  ops([['cash','Cash'],['shopeepay','ShopeePay'],['dana','DANA']].map(([id,nama],k)=>({col:'akun',id,obj:{nama,awal:0,jenis:'uang',urut:k+1}})))}
 const terakhir=j=>{const v=ls.get('bukuUang.akun.'+j);return S.akun[v]?v:akunSorted()[0]?.[0]||''};
 function setType(t,k){type=t;for(const b of $('seg').children)b.classList.toggle('on',b.dataset.t===t);
   const K=kats(t);if(k&&!K.includes(k))K.unshift(k);cat=k||K[0]||'';$('toBox').hidden=t!=='mv';$('fromL').textContent=t==='in'?'Masuk ke':'Dari';
@@ -197,8 +201,8 @@ function check(){$('save').disabled=!(amount>0&&$('from').value&&(type!=='mv'||(
 function setAmt(n){amount=Math.max(0,Math.round(n));$('amt').value=amount?ang(amount):'';check()}
 function openAdd(id){
   const t=id?S.tx[id]:null;if(id&&!t)return;
-  if(!Object.keys(S.akun).length){go('akun');formAkun();toast('Tambahkan akun uangmu dulu, misalnya Cash');return}
-  editId=id||null;foto=t?.foto||null;$('addT').textContent=t?'Ubah catatan':'Catat transaksi';$('delB').hidden=!t;$('seg').hidden=!!(t&&(t.hut||t.netral));
+  siapAkun();
+  editId=id||null;foto=t?.foto||null;$('fotoForm').hidden=!!t;$('addT').textContent=t?'Ubah catatan':'Catat transaksi';$('delB').hidden=!t;$('seg').hidden=!!(t&&(t.hut||t.netral));
   setType(t?t.jenis:'out',t?.kat);setAmt(t?n0(t.jml):0);
   $('from').value=t?(t.jenis==='in'?t.ke:t.dari)||'':terakhir('out');if(t?.jenis==='mv')$('to').value=t.ke;
   $('tgl').value=t?t.tgl:tglForm||today();$('note').value=t?.ket||'';$('kode').value=t?.kode||'';$('kodeC').hidden=!t?.kode;
@@ -315,30 +319,31 @@ const muat=src=>new Promise((ok,no)=>{const s=document.createElement('script');s
 function buka(f){return new Promise((ok,no)=>{const im=new Image(),u=URL.createObjectURL(f);im.onload=()=>{ok(im);setTimeout(()=>URL.revokeObjectURL(u),6e4)};im.onerror=()=>no(new Error('foto'));im.src=u})}
 function kanvas(im,k){const c=document.createElement('canvas');c.width=Math.round(im.naturalWidth*k);c.height=Math.round(im.naturalHeight*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);return c}
 function kecil(im){const k=Math.min(1,1100/im.naturalWidth,2600/im.naturalHeight);return kanvas(im,k).toDataURL('image/jpeg',.8)}
-// Abu-abu, kontras penuh, dan dibalik kalau layarnya mode gelap: tulisan kecil seperti kode pesanan jadi terbaca.
-function siapOCR(im){const c=kanvas(im,Math.min(1.8,1500/im.naturalWidth,4200/im.naturalHeight)),x=c.getContext('2d'),I=x.getImageData(0,0,c.width,c.height),p=I.data,h=new Uint32Array(256);let sum=0;const N=p.length/4;
-  for(let i=0;i<p.length;i+=4){const g=(p[i]*77+p[i+1]*150+p[i+2]*29)>>8;p[i]=g;h[g]++;sum+=g}
-  let lo=0,hi=255,a=0;while((a+=h[lo])<N*.01&&lo<254)lo++;a=0;while((a+=h[hi])<N*.01&&hi>lo+1)hi--;const inv=sum/N<105,q=255/(hi-lo);
-  for(let i=0;i<p.length;i+=4){let g=Math.max(0,Math.min(255,(p[i]-lo)*q));if(inv)g=255-g;p[i]=p[i+1]=p[i+2]=g}x.putImageData(I,0,0);return c}
+// Abu-abu lalu cahaya diratakan: tiap petak dibagi terang kertas di sekitarnya, jadi bayangan tangan tidak menghapus tulisan.
+function siapOCR(im){const c=kanvas(im,Math.min(1.8,1800/im.naturalWidth,4200/im.naturalHeight)),W=c.width,H=c.height,x=c.getContext('2d',{willReadFrequently:true}),I=x.getImageData(0,0,W,H),p=I.data,h=new Uint32Array(256),N=W*H;
+  const g=new Uint8Array(N);for(let i=0,j=0;j<N;i+=4,j++){g[j]=(p[i]*77+p[i+1]*150+p[i+2]*29)>>8;h[g[j]]++}
+  const pct=q=>{let a=0,k=0;while((a+=h[k])<N*q&&k<255)k++;return k};
+  if(pct(.85)<.4*pct(.99))for(let j=0;j<N;j++)g[j]=255-g[j]; // layar mode gelap
+  const K=24,cw=Math.ceil(W/K),ch=Math.ceil(H/K);let B=new Float32Array(cw*ch);
+  for(let y=0;y<H;y++)for(let X=0,o=y*W,r=((y/K)|0)*cw;X<W;X++){const k=r+((X/K)|0);if(g[o+X]>B[k])B[k]=g[o+X]}
+  const tetangga=(A,f,mulai,akhir)=>{const O=new Float32Array(A.length);for(let y=0;y<ch;y++)for(let X=0;X<cw;X++){let v=mulai,n=0;for(let a=-1;a<2;a++)for(let b=-1;b<2;b++){const Y=y+a,Z=X+b;if(Y>=0&&Y<ch&&Z>=0&&Z<cw){v=f(v,A[Y*cw+Z]);n++}}O[y*cw+X]=akhir(v,n)}return O};
+  B=tetangga(B,Math.max,0,v=>v);B=tetangga(B,(a,b)=>a+b,0,(v,n)=>v/n);
+  for(let y=0,j=0,i=0;y<H;y++){const fy=Math.max(0,Math.min(ch-1,(y+.5)/K-.5)),y0=fy|0,y1=Math.min(ch-1,y0+1),ty=fy-y0;
+    for(let X=0;X<W;X++,j++,i+=4){const fx=Math.max(0,Math.min(cw-1,(X+.5)/K-.5)),x0=fx|0,x1=Math.min(cw-1,x0+1),tx=fx-x0;
+      const l=(B[y0*cw+x0]*(1-tx)+B[y0*cw+x1]*tx)*(1-ty)+(B[y1*cw+x0]*(1-tx)+B[y1*cw+x1]*tx)*ty;
+      const v=Math.max(0,Math.min(255,(g[j]/Math.max(l,1)-.25)*340));p[i]=p[i+1]=p[i+2]=v}}
+  x.putImageData(I,0,0);return c}
 async function ocr(im,lapor){tessP=tessP||muat('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js').catch(e=>{tessP=null;throw e});await tessP;
   ocr.log=m=>lapor(m.status==='recognizing text'?'Membaca foto… '+Math.round(m.progress*100)+'%':'Menyiapkan pembaca foto…');
   if(!worker)worker=await Tesseract.createWorker('eng',1,{logger:m=>ocr.log(m)});
-  const{data}=await worker.recognize(siapOCR(im));return parseStruk(data.text,today())}
+  const c=siapOCR(im),lihat=async m=>{await worker.setParameters({tessedit_pageseg_mode:m});return parseStruk((await worker.recognize(c)).data.text,today())};
+  const r=await lihat('3');if(r.yakin&&(r.total||r.kode))return r;
+  const r2=await lihat('6');if(r2.yakin||(!r.total&&r2.total))return{...r2,kode:r2.kode||r.kode,resi:r2.resi||r.resi,tanggal:r2.tanggal||r.tanggal};
+  return{...r,kode:r.kode||r2.kode,resi:r.resi||r2.resi}}
 async function baca(im,image,lapor){
   if(sampler)try{lapor('Membaca foto…');
-    const prompt=`Foto ini struk, nota, bukti transfer, atau layar transaksi/pesanan (Shopee, DANA, Tokopedia, dll.) dari Indonesia. Balas HANYA satu objek JSON:
-{"jenis":"out","total":45000,"tanggal":"2027-01-25","toko":"Indomaret","sumber":"Shopee","kode":"270125ABCD12EF","resi":"SPXID0123456789","kategori":"Belanja","akun":"cash","paylater":false,"catatan":"Kabel data"}
-- jenis: "out" uang keluar, "in" uang masuk atau refund.
-- total: angka bulat Rupiah yang benar-benar dibayar. Titik adalah pemisah ribuan. 0 kalau tidak terbaca.
-- tanggal: tanggal bayar YYYY-MM-DD, atau null.
-- sumber: Shopee, Tokopedia, TikTok Shop, Lazada, DANA, Gojek, atau "".
-- kode: nomor pesanan atau ID transaksi persis seperti tertulis, atau "". resi: nomor resi, atau "".
-- kategori: satu dari ${JSON.stringify(kats('out'))} untuk out, ${JSON.stringify(kats('in'))} untuk in.
-- akun: id akun yang dipakai membayar, dari: ${akunSorted().map(([id,a])=>id+' = '+a.nama).join('; ')}. null kalau tidak jelas.
-- paylater: true kalau dibayar SPayLater atau paylater lain.
-- catatan: maksimal 60 karakter, nama toko dan isi belanja.`;
-    const r=await api('/api/scan',{method:'POST',body:JSON.stringify({image,prompt})},70000),s=x=>typeof x==='string'?x.trim():'';
-    const total=Math.max(0,Math.round(Number(r.total)||0));
+    const r=await api('/api/scan',{method:'POST',body:JSON.stringify({image,hariIni:today(),keluar:kats('out'),masuk:kats('in'),akun:akunSorted().map(([id,a])=>({id,nama:a.nama}))})},45000),s=x=>typeof x==='string'?x.trim():'';
+    const total=Math.max(0,Math.round(Number(r.total)||0));if(!total&&!r.kode)throw 0;
     return{total,yakin:total>0,jenis:r.jenis==='in'?'in':'out',tanggal:/^\d{4}-\d\d-\d\d$/.test(r.tanggal)&&r.tanggal<=today()?r.tanggal:null,toko:s(r.toko),sumber:s(r.sumber).slice(0,20),kode:s(r.kode).toUpperCase().slice(0,40),resi:s(r.resi).slice(0,40),paylater:r.paylater===true,akun:s(r.akun),kategori:s(r.kategori),catatan:s(r.catatan)||s(r.toko)}
   }catch(e){if(e.code==='login')throw e}
   return ocr(im,lapor)}
@@ -363,9 +368,9 @@ async function satuFoto(f,lapor){
   const t={jenis,jml:r.total,tgl:r.tanggal||today(),[jenis==='in'?'ke':'dari']:ak,kat:kats(jenis).includes(r.kategori)?r.kategori:'Lainnya',ket:(r.catatan||'').slice(0,80),ts:Date.now(),cek:true};
   for(const k of['kode','resi','sumber'])if(r[k])t[k]=r[k];if(id)t.foto=id;
   put('tx',x,t);return{st:r.yakin&&r.total?'ok':'cek',id:x,t,tanpaFoto:!id}}
-$('shotF').addEventListener('change',async e=>{
+for(const el of document.querySelectorAll('.fotoIn'))el.addEventListener('change',async e=>{
   const fs=[...e.target.files];e.target.value='';if(!fs.length)return;
-  if(!Object.keys(S.akun).length){go('akun');formAkun();toast('Tambahkan akun uangmu dulu, misalnya Cash');return}
+  closeAdd();go('home');siapAkun();
   const M=$('shotM').textContent,H=[];$('shot').setAttribute('aria-busy','true');
   for(let i=0;i<fs.length;i++){$('shotT').textContent=fs.length>1?`Foto ${i+1} dari ${fs.length}`:'Sebentar…';
     try{H.push(await satuFoto(fs[i],s=>{$('shotM').textContent=s}))}catch(err){H.push({st:'gagal'})}}
@@ -419,7 +424,7 @@ const mauCatat=new URLSearchParams(location.search).has('catat');
 async function masuk(){$('lock').hidden=true;showMe();OPS=ls.get(OK(),[]);
   if(mauCatat&&Object.keys(S.akun).length&&!$('addOv').classList.contains('show'))openAdd();
   await pull();scanCheck();
-  if(mauCatat&&TOKEN&&!$('addOv').classList.contains('show')&&!masuk.sudah&&Object.keys(S.akun).length)openAdd();masuk.sudah=1;
+  if(mauCatat&&TOKEN&&!$('addOv').classList.contains('show')&&!masuk.sudah)openAdd();masuk.sudah=1;
   if(TOKEN&&Date.now()-ls.get('bukuUang.baru',0)>7*864e5)api('/api/auth').then(r=>{if(r.token&&TOKEN){TOKEN=r.token;try{localStorage.setItem('bukuUang.token',TOKEN)}catch(e){}ls.set('bukuUang.baru',Date.now())}}).catch(()=>{})}
 $('lseg').addEventListener('click',e=>{const b=e.target.closest('[data-m]');if(b)setMode(b.dataset.m)});
 $('lswitch').addEventListener('click',e=>{const b=e.target.closest('[data-m]');if(b)setMode(b.dataset.m)});
