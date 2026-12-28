@@ -398,7 +398,7 @@ $('xls').addEventListener('click',async()=>{const B=$('xls');B.disabled=true;B.t
     tambah('Ringkasan bulanan',[['Bulan','Masuk','Keluar','Selisih'],...bl.map(m=>{const r=rekap(m);return[BULAN[+m.slice(5)-1]+' '+m.slice(0,4),r.i,r.o,r.i-r.o]})],[18,14,14,14]);
     const s=balances();tambah('Saldo akun',[['Akun','Jenis','Saldo awal','Saldo sekarang'],...akunSorted().map(([id,a])=>[a.nama,a.jenis==='titip'?'Titip':'Siap pakai',n0(a.awal),s[id]])],[18,12,14,16]);
     tambah('Hutang',[['Arah','Nama','Catatan','Jatuh tempo','Jumlah','Dibayar','Sisa','Kode transaksi'],...Object.entries(S.hutang).sort((a,b)=>(a[1].tgl||'').localeCompare(b[1].tgl||'')).map(([id,d])=>[d.arah==='mereka'?'Hutang ke aku':'Hutangku',d.app,d.ket||'',tg(d.tgl),n0(d.jml),dibayar(id,d),sisa(id,d),d.kode||''])],[14,18,26,13,13,13,13,22]);
-    const nama='Buku Uang '+today()+'.xlsx',blob=new Blob([X.write(w,{type:'array',bookType:'xlsx'})],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+    const nama='Cashlog '+today()+'.xlsx',blob=new Blob([X.write(w,{type:'array',bookType:'xlsx'})],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
     const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=nama;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),6e4);toast('Excel siap')
   }catch(e){toast('Gagal menyiapkan Excel, cek internet')}
   B.disabled=false;B.textContent='Unduh Excel'});

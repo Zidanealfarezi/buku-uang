@@ -1,4 +1,4 @@
-# Buku Uang
+# Cashlog
 
 Pencatat uang pribadi berbentuk web app, dioptimalkan untuk iPhone, di-hosting di Vercel.
 
