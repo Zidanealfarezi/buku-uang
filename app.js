@@ -26,7 +26,7 @@ let S=full(),type='out',cat='Makan',showN=30,undo=null,amount=0,editId=null,foto
 let per='bulan',cur=today().slice(0,7),filt='semua',hutV='aku';
 
 // index.html lama dari cache bisa bertemu app.js baru: elemen yang belum ada diganti elemen tersembunyi.
-for(const id of['gMasuk','gInfo','passBox','gKartu','gStatus','gBtn','kKartu','kStatus','gantiPw','buatKode','kodeBox','lKode','lupaBtn','hapusAkun','aman','cadB','tgtList','tgtHome','addTgt','cepat','cepatBox'])if(!$(id)){const w=document.createElement('div'),e=document.createElement('button');w.hidden=true;e.type='button';e.id=id;w.appendChild(e);w.isi=[e];document.body.appendChild(w)}
+for(const id of['gMasuk','gInfo','passBox','gKartu','gStatus','gBtn','kKartu','kStatus','gantiPw','buatKode','kodeBox','lKode','lupaBtn','hapusAkun','aman','cadB','tgtList','tgtHome','addTgt','cepat','cepatBox','bagiB'])if(!$(id)){const w=document.createElement('div'),e=document.createElement('button');w.hidden=true;e.type='button';e.id=id;w.appendChild(e);w.isi=[e];document.body.appendChild(w)}
 
 /* ---------- simpan: antrean di HP, lalu server ---------- */
 let TOKEN='',ME=null;try{TOKEN=localStorage.getItem('bukuUang.token')||''}catch(e){}ME=ls.get('bukuUang.me',null);
@@ -493,16 +493,16 @@ function setType(t,k){type=t;for(const b of $('seg').children)b.classList.toggle
 function check(){$('save').disabled=!(!naik&&amount>0&&$('from').value&&(type!=='mv'||($('to').value&&$('to').value!==$('from').value)))}
 function setAmt(n){amount=Math.max(0,Math.round(n));$('amt').value=amount?ang(amount):'';check()}
 function openAdd(id){
-  const t=id?S.tx[id]:null;if(id&&!t)return;if(t?.talang&&S.paket[t.paket])return infoPaket(t.paket);
+  const t=id?S.tx[id]:null;if(id&&!t)return;if(t?.bagiDari&&S.tx[t.bagiDari])return lihatBagi(t.bagiDari);if(t?.talang&&S.paket[t.paket])return infoPaket(t.paket);
   siapAkun();
-  editId=id||null;foto=t?.foto||null;$('fotoForm').hidden=!!t;$('addT').textContent=t?'Ubah':'Catat';$('lain').open=!!(t&&(t.kode||t.resi||t.tgl!==today()));$('delB').hidden=!t;$('seg').hidden=!!(t&&(t.hut||t.netral||t.paket));$('segP').hidden=!!t;$('seg').classList.toggle('tiga',!!t);
+  editId=id||null;foto=t?.foto||null;$('fotoForm').hidden=!!t;$('addT').textContent=t?'Ubah':'Catat';$('lain').open=!!(t&&(t.kode||t.resi||t.tgl!==today()));$('delB').hidden=!t;$('seg').hidden=!!(t&&(t.hut||t.netral||t.paket||bagian(id).pinjam));$('segP').hidden=!!t;$('seg').classList.toggle('tiga',!!t);
   setType(t?t.jenis:'out',t?.kat);setAmt(t?n0(t.jml):0);
   $('from').value=t?(t.jenis==='in'?t.ke:t.dari)||'':terakhir('out');if(t?.jenis==='mv')$('to').value=t.ke;
   $('tgl').value=t?t.tgl:today();$('note').value=t?.ket||'';$('kode').value=t?.kode||'';$('kodeC').hidden=!t?.kode;
   $('resiT').hidden=!t?.resi;$('resiT').textContent=t?.resi?'Resi '+t.resi:'';
   album=[...(t?.album||[])];baruUp=[];gambarAlbum();
   $('scanPrev').hidden=!foto;if(foto){$('scanPrev').innerHTML=`<button type="button" class="mini" data-foto="${esc(foto)}">Lihat foto</button>`}
-  $('cepatBox').hidden=!!t||!RX;$('cepat').value='';check();otom=isiForm();$('addOv').classList.add('show');if(!t||!t.jml)setTimeout(()=>$('amt').focus(),50)}
+  $('cepatBox').hidden=!!t||!RX;$('cepat').value='';$('bagiB').hidden=!(t&&bisaBagi(t));$('bagiB').textContent=t&&bagian(id).pinjam?'Lihat pembagian':'Bagi tagihan';check();otom=isiForm();$('addOv').classList.add('show');if(!t||!t.jml)setTimeout(()=>$('amt').focus(),50)}
 function closeAdd(){$('addOv').classList.remove('show');editId=null;buangFoto(baruUp);baruUp=[]}
 /* foto kenangan: tidak dibaca, hanya ditampilkan */
 // Foto unggahan yang tidak jadi dipakai. Foto yang dilepas dari catatan diurus ops(); keduanya baru dihapus kalau server tidak lagi merujuknya.
@@ -537,24 +537,28 @@ $('form').addEventListener('submit',e=>{e.preventDefault();if($('save').disabled
   for(const k of['dari','ke','kat','cek','kode','album'])delete t[k];if(album.length)t.album=[...album];buangFoto(baruUp.filter(f=>!album.includes(f)));baruUp=[];if(kode)t.kode=kode;
   if(type==='out'){t.dari=$('from').value;t.kat=cat}else if(type==='in'){t.ke=$('from').value;t.kat=cat}else{t.dari=$('from').value;t.ke=$('to').value}
   ls.set(prefDompet(type),$('from').value);
-  const baru=!editId;closeAdd();put('tx',id,t);if(baru)go('home');
+  const baru=!editId,pj=!baru&&bagian(id).pinjam;closeAdd();
+  // Bagian teman dibayar dari dompet dan di tanggal yang sama.
+  ops([{col:'tx',id,obj:t},...(pj&&(pj[1].dari!==t.dari||pj[1].tgl!==t.tgl)?[{col:'tx',id:pj[0],obj:{...pj[1],dari:t.dari,tgl:t.tgl}}]:[])]);if(baru)go('home');
   const tipis=type==='out'&&!t.netral&&t.tgl.startsWith(today().slice(0,7))&&batasTipis().find(x=>x.k===t.kat);
   toast(tipis?`Tersimpan. Batas ${tipis.k} ${ketBatas(tipis)}`:'Tersimpan')});
 $('delB').addEventListener('click',()=>{const id=editId;closeAdd();hapusTx(id)});
-function hapusTx(id){const o=[{col:'tx',id,obj:null}],b=[{col:'tx',id,obj:S.tx[id]}];
+function hapusTx(id){const o=[{col:'tx',id,obj:null}],b=[{col:'tx',id,obj:S.tx[id]}],g=bagian(id);
+  if(g.pinjam){if(g.terbayar)return toast(PESAN_BAGI);for(const[col,k,x]of g.isi){o.push({col,id:k,obj:null});b.push({col,id:k,obj:x})}}
   for(const[h,d]of Object.entries(S.hutang))if(d.txId===id){const x={...d,lunas:false};delete x.txId;o.push({col:'hutang',id:h,obj:x});b.push({col:'hutang',id:h,obj:d})}
   for(const[h,p]of Object.entries(S.paket))if(p.tx===id){o.push({col:'paket',id:h,obj:belumSampai(p)});b.push({col:'paket',id:h,obj:p})}
   ops(o);toast('Dihapus',()=>ops(b))}
-async function salin(k){try{await navigator.clipboard.writeText(k);toast('Kode disalin')}catch(e){toast(k)}}
+async function salin(k,pesan='Kode disalin'){try{await navigator.clipboard.writeText(k);toast(pesan)}catch(e){toast(k)}}
 
 /* ---------- lembar kecil ---------- */
-let dSub=null,dBatal=null,dLatar=true;
-function dlg(title,html,fn,batal=null,latar=true){$('dT').textContent=title;$('dF').innerHTML=html;dSub=fn;dBatal=batal;dLatar=latar;$('ov').classList.add('show')}
+let dSub=null,dBatal=null,dLatar=true,dInput=null;
+function dlg(title,html,fn,batal=null,latar=true){$('dT').textContent=title;$('dF').innerHTML=html;dSub=fn;dBatal=batal;dLatar=latar;dInput=null;$('ov').classList.add('show')}
 function tutup(){dSub=dBatal=null;dLatar=true;$('ov').classList.remove('show')}
 function batalDlg(){if($('dX').disabled)return;const fn=dBatal;tutup();fn?.()}
 $('dX').addEventListener('click',batalDlg);$('ov').addEventListener('click',e=>{if(e.target.id==='ov'&&dLatar)batalDlg()});
 $('dF').addEventListener('click',e=>{if(e.target.id==='hapusBatal')batalDlg()});
 $('dF').addEventListener('input',e=>{if(e.target.dataset.rp!==undefined){const n=digit(e.target.value);e.target.value=n?ang(n):e.target.value.trim()==='0'?'0':''}});
+$('dF').addEventListener('input',e=>dInput?.(e.target));
 $('dF').addEventListener('submit',e=>{e.preventDefault();if(!dSub||$('dX').disabled)return;
   const v=Object.fromEntries(new FormData(e.target)),m=dSub(v);
   if(typeof m==='string'){toast(m);return}if(m?.then)return m;tutup()});
@@ -618,6 +622,46 @@ function formHutang(id){const d=id?S.hutang[id]:null,aku=(d?d.arah||'aku':hutV)=
      for(let k=0;k<x;k++)o.push({col:'hutang',id:'h'+uid()+k,obj:{...base,tgl:x>1?tambahBulan(v.tgl,k):v.tgl,ket:(base.ket+(x>1?` ${k+1}/${x}`:'')).trim()}});
      if(v.akun)o.push({col:'tx',id:uid(),obj:{jenis:aku?'in':'out',jml:n*x,tgl:today(),[aku?'ke':'dari']:v.akun,kat:aku?'Pinjaman masuk':'Dipinjamkan',ket:base.app,netral:true,ts:Date.now()}});ops(o);toast('Tersimpan')});
   dHapus=()=>{del('hutang',id);toast('Dihapus',()=>put('hutang',id,d))}}
+/* ---------- bagi tagihan ---------- */
+// Catatan asal tinggal bagian sendiri. Bagian teman menjadi satu pinjaman (netral) dari dompet yang sama, ditambah satu piutang per teman.
+const PESAN_BAGI='Sudah ada teman yang membayar. Batalkan pembayarannya dulu di menu Hutang';
+const bisaBagi=t=>t.jenis==='out'&&!t.netral&&!t.hut&&!t.paket&&!t.talang&&n0(t.jml)>0&&!!S.akun[t.dari];
+function bagian(id){const pinjam=Object.entries(S.tx).find(([,t])=>t.bagiDari===id)||null,teman=pinjam?Object.entries(S.hutang).filter(([,d])=>d.bagi===id):[];
+  return{pinjam,teman,terbayar:teman.some(([k,d])=>dibayar(k,d)>0),isi:pinjam?[['tx',...pinjam],...teman.map(([k,d])=>['hutang',k,d])]:[]}}
+const namaTeman=s=>{const ada=new Set();return String(s||'').split(/[,;\n]|\s+(?:dan|&)\s+/i).map(x=>x.trim().slice(0,40)).filter(x=>x&&!ada.has(x.toLowerCase())&&ada.add(x.toLowerCase()))};
+// Dibulatkan ke bawah ke ratusan; selisihnya ikut bagian sendiri.
+const bagiRata=(tot,n)=>{const x=tot/(n+1);return x>=100?Math.floor(x/100)*100:Math.floor(x)};
+function formBagi(id){const t=S.tx[id];if(!t||!bisaBagi(t))return;const tot=n0(t.jml),judul=t.ket||t.kat||'Tagihan',ubah={};
+  const kenal=[...new Set(hutangArah('mereka').map(([,d])=>String(d.app||'').trim()).filter(Boolean))].slice(-6);
+  const baca=v=>{const L=namaTeman(v.nama),rata=bagiRata(tot,L.length);return L.map((nama,i)=>({nama,jml:v['b'+i]===undefined?ubah[nama.toLowerCase()]??rata:digit(v['b'+i])}))};
+  const sendiri=L=>tot-L.reduce((s,x)=>s+x.jml,0);
+  dlg('Bagi tagihan',`<p class="hint">${esc(judul)} · ${rp(tot)}</p>`+F('Siapa saja, selain kamu?',inp('nama','','Andi, Budi','required id="bagiN" maxlength="400" autocapitalize="words"'))
+    +(kenal.length?`<div class="quick">${kenal.map(n=>`<button type="button" class="pill" data-teman="${esc(n)}">+ ${esc(n)}</button>`).join('')}</div>`:'')
+    +'<div id="bagiL"></div><p class="hint" id="bagiS"></p>'+simpan('Bagi'),v=>{
+      const L=baca(v),s=sendiri(L);if(!L.length)return'Isi nama teman';if(L.length>30)return'Paling banyak 30 teman';if(L.some(x=>!x.jml))return'Isi bagian setiap teman';
+      if(s<=0)return s<0?'Bagian teman melebihi tagihan':'Bagianmu kosong. Kalau semuanya ditanggung teman, catat sebagai pinjaman';
+      if(S.tx[id]!==t&&JSON.stringify(S.tx[id])!==JSON.stringify(t)||bagian(id).pinjam)return'Catatan ini baru saja berubah. Buka lagi';
+      const ket=(judul.slice(0,65)+' '+tglS(t.tgl)).trim();
+      ops([{col:'tx',id,obj:{...t,jml:s}},{col:'tx',id:uid(),obj:{jenis:'out',jml:tot-s,tgl:t.tgl,dari:t.dari,kat:'Dipinjamkan',ket:('Bagian teman: '+judul).slice(0,80),netral:true,bagiDari:id,ts:n0(t.ts)||Date.now()}},
+        ...L.map((x,i)=>({col:'hutang',id:'h'+uid()+i,obj:{app:x.nama,jml:x.jml,tgl:'',ket,arah:'mereka',pokok:true,bagi:id}}))]);
+      lihatBagi(id);toast('Tagihan dibagi');return Promise.resolve()});
+  const gambar=()=>{const L=baca({nama:$('bagiN').value});$('bagiL').innerHTML=L.map((x,i)=>`<label class="ln bg"><span class="t">${esc(x.nama)}</span><input type="text" name="b${i}" data-nama="${esc(x.nama.toLowerCase())}" value="${ang(x.jml)}" inputmode="numeric" data-rp></label>`).join('');jumlah(L)};
+  const jumlah=L=>{const s=sendiri(L);$('bagiS').textContent=L.length?(s<0?'Kelebihan '+rp(-s):'Bagianmu '+rp(s)):''};
+  dInput=e=>{if(e.id==='bagiN')gambar();else if(e.dataset?.nama!==undefined){ubah[e.dataset.nama]=digit(e.value);jumlah(baca({nama:$('bagiN').value}))}};
+  tambahTeman=n=>{const e=$('bagiN'),L=namaTeman(e.value);if(!L.some(x=>x.toLowerCase()===n.toLowerCase()))L.push(n);e.value=L.join(', ');gambar()}}
+let tambahTeman=()=>{};
+function teksBagi(id){const t=S.tx[id],g=bagian(id),L=g.teman.filter(([k,d])=>sisa(k,d)>0);
+  return`${t.ket||t.kat||'Tagihan'}, ${tglS(t.tgl)} (total ${rp(n0(t.jml)+n0(g.pinjam[1].jml))})\n`+L.map(([k,d])=>`${d.app}: ${rp(sisa(k,d))}`).join('\n')}
+function lihatBagi(id){const t=S.tx[id],g=bagian(id);if(!t||!g.pinjam)return;
+  dlg('Pembagian',`<p class="hint">${esc(t.ket||t.kat)} · ${esc(tglS(t.tgl))} · total ${rp(n0(t.jml)+n0(g.pinjam[1].jml))}</p><div class="ln"><span class="t"><b>Bagianmu</b></span><b>${rp(t.jml)}</b></div>`
+    +g.teman.map(([k,d])=>{const s=sisa(k,d);return`<div class="ln"><span class="t"><b>${esc(d.app)}</b><small>${s>0?(s<n0(d.jml)?'Sisa '+rp(s)+' dari '+rp(d.jml):'Belum bayar '+rp(s)):'Lunas '+rp(d.jml)}</small></span>${s>0?`<button type="button" class="mini g" data-pay="${esc(k)}">Terima</button>`:''}</div>`}).join('')
+    +(g.teman.some(([k,d])=>sisa(k,d)>0)?`<button type="button" class="pill more" data-bagisalin="${esc(id)}">Salin tagihan</button>`:'')+`<button type="button" class="del" data-bagibatal="${esc(id)}">Batalkan pembagian</button>`,()=>{})}
+function batalBagi(id){const t=S.tx[id],g=bagian(id);if(!t||!g.pinjam)return;if(g.terbayar)return toast(PESAN_BAGI);
+  const semula=[{col:'tx',id,obj:t},...g.isi.map(([col,k,obj])=>({col,id:k,obj}))];tutup();
+  ops([{col:'tx',id,obj:{...t,jml:n0(t.jml)+n0(g.pinjam[1].jml)}},...g.isi.map(([col,k])=>({col,id:k,obj:null}))]);toast('Pembagian dibatalkan',()=>ops(semula))}
+$('bagiB').addEventListener('click',()=>{const id=editId;if(!id)return;const f=isiForm();
+  if(Object.keys(f).some(k=>f[k]!==otom[k])||JSON.stringify(album)!==JSON.stringify(S.tx[id]?.album||[]))return toast('Simpan perubahannya dulu');
+  closeAdd();if(bagian(id).pinjam)lihatBagi(id);else formBagi(id)});
 function formBayar(id){const d=S.hutang[id],aku=(d.arah||'aku')==='aku',s=sisa(id,d);
   dlg((aku?'Bayar ':'Terima dari ')+d.app,F('Jumlah',inRp('n',s))+F(aku?'Bayar pakai':'Masuk ke',`<select name="akun">${optAkun(terakhir(aku?'out':'in'))}<option value="">Sudah lama dibayar (saldo tetap)</option></select>`)+F('Tanggal',`<input type="date" name="tgl" value="${today()}" required>`)+simpan(aku?'Bayar':'Terima'),
    v=>{const n=digit(v.n);if(!n)return'Isi jumlahnya';if(n>s)return'Lebih besar dari sisa '+rp(s);
@@ -639,6 +683,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
   else if(d.fil){filt=d.fil;hariF='';showN=30;renderRiw()}else if(b.id==='moreB'){showN+=30;renderRiw()}
   else if('hari'in d){hariF=d.hari;filt='semua';renderRiw();if(hariF)$('fil').scrollIntoView({block:'start',behavior:'smooth'})}else if(d.bln)setPer('bulan',d.bln);
   else if('batas'in d)formBatas(d.batas);else if(d.h){hutV=d.h;renderHut()}
+  else if(d.teman)tambahTeman(d.teman);else if(d.bagisalin)salin(teksBagi(d.bagisalin),'Tagihan disalin');else if(d.bagibatal)batalBagi(d.bagibatal);
   else if(d.tgt)formTarget(d.tgt);else if(d.tabung)tabung(d.tabung);
   else if(d.ak)formAkun(d.ak);else if(d.rut)formRutin(d.rut);else if(d.cad)return formCadangan(d.cad);
   else if(d.tk){const isi=$('addOv').classList.contains('show');formKat(d.tk,n=>{if(isi)setType(type,n)})}
