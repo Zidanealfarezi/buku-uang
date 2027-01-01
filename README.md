@@ -36,9 +36,12 @@ Pencatat uang pribadi berbentuk web app, dioptimalkan untuk iPhone, di-hosting d
 ## Lupa password
 Hapus file `bukuuang/users/<username>.json` dari Blob store (dashboard Vercel → Storage → Blob), lalu daftar ulang dengan username yang sama. Data di `bukuuang/data/<username>.json` tidak ikut terhapus.
 
+## Sesi perangkat
+Masuk menghasilkan sesi 60 hari yang dapat diperpanjang lewat `GET /api/auth`. `POST /api/auth` dengan `{ "mode": "logout" }` dan header `Authorization: Bearer <token>` mencabut sesi perangkat itu. Menghapus file akun untuk reset password mengakhiri semua sesi akun tersebut, termasuk setelah username yang sama didaftarkan ulang. Pengguna yang masih memakai token dari versi lama perlu masuk lagi sekali.
+
 ## Buka cepat di iPhone (Back Tap)
 1. App Shortcuts → shortcut baru → aksi **Open URLs** → isi link Vercel dengan `/?catat=1` di belakangnya supaya form langsung terbuka.
 2. Settings → Accessibility → Touch → Back Tap → Double Tap → pilih shortcut tadi.
 
 ## Uji
-`node --test test/struk.test.mjs`
+`node --test test/struk.test.mjs test/api.test.mjs test/app.test.mjs`

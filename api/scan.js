@@ -39,7 +39,7 @@ async function gemini(kunci, mime, data, tanya) {
 }
 
 export default async function handler(req, res) {
-  if (!guard(req, res)) return;
+  if (!(await guard(req, res))) return;
   const ds = (process.env.DEEPSEEK_API_KEY || process.env.deepseek || '').trim();
   const key = ds || process.env.ANTHROPIC_API_KEY;
   const google = !ds && process.env.GEMINI_API_KEY;

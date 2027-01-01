@@ -6,7 +6,8 @@ const ID = /^[A-Za-z0-9_-]{1,40}$/;
 // GET  /api/data                     -> { akun, tx, hutang, rutin, atur, paket }
 // POST /api/data { ops:[{col,id,obj}] } -> obj=null deletes; returns the saved state
 export default async function handler(req, res) {
-  const u = guard(req, res); if (!u) return;
+  const session = await guard(req, res); if (!session) return;
+  const { u } = session;
   if (req.method === 'GET') return res.json(await loadData(u));
   if (req.method !== 'POST') return res.status(405).end();
   const ops = req.body && Array.isArray(req.body.ops) ? req.body.ops : null;
@@ -17,8 +18,9 @@ export default async function handler(req, res) {
   }
   try {
     const d = await changeData(u, d => {
+      const before = JSON.stringify(d).length;
       for (const o of ops) { if (o.obj === null) delete d[o.col][o.id]; else d[o.col][o.id] = o.obj; }
-      if (JSON.stringify(d).length > 4_000_000) throw Object.assign(new Error('penuh'), { full: true });
+      if (JSON.stringify(d).length > Math.max(4_000_000, before)) throw Object.assign(new Error('penuh'), { full: true });
     });
     return res.json(d);
   } catch (e) {

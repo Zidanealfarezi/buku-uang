@@ -43,3 +43,29 @@ Terminal ID A01`),{total:1110,yakin:true,kode:'AX4U1MMQPAZJ',akun:'shopeepay',su
 test('pesanan COD dengan perkiraan tiba lewat bulan',()=>{const r=p('Rincian Pesanan\nPesanan sedang dikirim\nEstimasi tiba 30 Jan - 2 Feb\nCasing HP\nTotal Pesanan Rp45.000\nMetode Pembayaran COD (Bayar di Tempat)\nSubtotal Pengiriman Rp5.000\nNo. Pesanan 270129AB3CD4EF');has(r,{cod:true,diterima:false,total:45000,kode:'270129AB3CD4EF',tanggal:'2027-01-29'});assert.deepEqual(r.estimasi,['2027-01-30','2027-02-02'])});
 test('perkiraan tiba lewat tahun',()=>{const q=(x,h)=>globalThis.parseStruk(x,h).estimasi;assert.deepEqual(q('Akan tiba 30 Des - 2 Jan','2026-12-28'),['2026-12-30','2027-01-02']);assert.deepEqual(q('Akan tiba 30 Des - 2 Jan 2027','2026-12-28'),['2026-12-30','2027-01-02']);assert.deepEqual(q('Garansi tiba\n3 - 6 Jan','2026-12-30'),['2027-01-03','2027-01-06'])});
 test('pesanan COD yang sudah selesai',()=>has(p('Pesanan Selesai\nTotal Pesanan Rp45.000\nCOD'),{cod:true,diterima:true,estimasi:null}));
+test('total bayar mendahului rincian biaya admin dan uang tunai',()=>has(p('Total Bayar Rp55.000 termasuk Biaya Admin Rp2.500\nTunai Rp60.000\nKembalian Rp5.000'),{total:55000,yakin:true}));
+test('rincian biaya dan uang yang diserahkan tidak menjadi total',()=>{
+  for(const t of ['Biaya Admin Rp2.500','Total Ongkir Rp12.000','Diskon Rp7.000','Subtotal Rp50.000','Tunai Rp60.000','Dibayar Tunai Rp60.000','Uang Tunai Diserahkan Rp60.000','Cash tendered Rp60.000','Kembalian Rp5.000','Tunai\nRp60.000','Total Bayar\nTunai Rp60.000'])has(p(t),{total:0,yakin:false});
+});
+test('status pengiriman negatif mengalahkan tulisan pengirim dan penerima',()=>{
+  for(const t of ['Not delivered','Has not yet been delivered','Order not completed','Belum diterima','Belum tiba','Belum selesai','Paket tidak berhasil diterima']){
+    assert.equal(p(t).diterima,false,t);
+    assert.equal(p(`${t}\nPengirim: Toko Kabel Jaya\nPenerima: Budi`).diterima,false,t);
+  }
+  has(p('Delivered'),{diterima:true});
+});
+test('tanggal transaksi harus ada di kalender',()=>{
+  for(const t of ['31-02-2026','2026-02-31','31 Februari 2026','29-02-2026'])assert.equal(p(`Tanggal transaksi ${t}`).tanggal,null,t);
+  has(p('Tanggal transaksi 29-02-2024'),{tanggal:'2024-02-29'});
+});
+test('estimasi menolak tanggal mustahil pada satu tanggal dan rentang',()=>{
+  for(const t of ['31-02-2026','31 Februari','28 - 31 Februari 2026','31-02-2026 - 02-03-2026'])assert.equal(p(`Estimasi tiba ${t}`).estimasi,null,t);
+  assert.equal(globalThis.parseStruk('Estimasi tiba 29 Feb - 2 Mar 2027','2028-01-31').estimasi,null);
+  assert.deepEqual(p('Estimasi tiba 28 - 29 Februari 2028').estimasi,['2028-02-28','2028-02-29']);
+});
+test('tanggal dari kode Shopee harus valid dan tidak melewati hari ini',()=>{
+  for(const k of ['260231AB3CD4EF','26O229AB3CD4EF','270201AB3CD4EF'])has(p(`Shopee\nNo. Pesanan ${k}`),{tanggal:null});
+  has(p('Shopee\nNo. Pesanan 260231AB3CD4EF'),{kode:'260231AB3CD4EF'});
+  has(p('No. Pesanan 240229AB3CD4EF'),{tanggal:'2024-02-29'});
+  has(p('Shopee\n270131AB3CD4EF'),{tanggal:'2027-01-31'});
+});
