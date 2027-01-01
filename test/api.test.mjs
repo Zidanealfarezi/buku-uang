@@ -12,9 +12,10 @@ const day = 864e5;
 const files = new Map();
 const userWrites = [];
 let version = 0;
-let failRead, failWrite, beforeUserWrite;
+let getEtag, failRead, failWrite, failDelete, beforeUserWrite, beforeWrite, beforeDelete;
 
 class BlobPreconditionFailedError extends Error {}
+class BlobNotFoundError extends Error {}
 function seed(path, data) {
   files.set(path, { text: JSON.stringify(data), etag: `"${++version}"` });
 }
@@ -22,10 +23,11 @@ const stored = path => JSON.parse(files.get(path).text);
 
 globalThis.cashlogTestBlob = {
   BlobPreconditionFailedError,
+  BlobNotFoundError,
   async get(path) {
     if (path === failRead) throw new Error('blob read unavailable');
     const entry = files.get(path);
-    return entry ? { statusCode: 200, stream: new Response(entry.text).body, blob: { etag: entry.etag } } : null;
+    return entry ? { statusCode: 200, stream: new Response(entry.text).body, blob: { etag: getEtag?.(path, entry.etag) ?? entry.etag } } : null;
   },
   async put(path, body, options) {
     if (path === failWrite) throw new Error('blob write unavailable');
@@ -34,15 +36,35 @@ globalThis.cashlogTestBlob = {
       userWrites.push(options.ifMatch);
       beforeUserWrite?.();
     }
+    if (beforeWrite) await beforeWrite(path, body);
     const current = files.get(path);
     if (options.ifMatch && options.ifMatch !== current?.etag) throw new BlobPreconditionFailedError();
     if (current && !options.allowOverwrite) throw new Error('blob exists');
-    files.set(path, { text: body, etag: `"${++version}"` });
+    const etag = `"${++version}"`;
+    files.set(path, { text: body, etag });
+    return { etag, url: path };
   },
-  async del(path) { files.delete(path); },
+  async head(path) {
+    const entry = files.get(path);
+    if (!entry) throw new BlobNotFoundError();
+    return { etag: entry.etag };
+  },
+  async list({ prefix, cursor, limit }) {
+    const paths = [...files.keys()].filter(p => p.startsWith(prefix)).sort();
+    const start = Number(cursor || 0);
+    const end = start + limit;
+    return { blobs: paths.slice(start, end).map(pathname => ({ pathname, etag: files.get(pathname).etag })), cursor: String(end), hasMore: end < paths.length };
+  },
+  async del(path, options) {
+    if (beforeDelete) await beforeDelete(path);
+    if (path === failDelete) throw new Error('blob delete unavailable');
+    if (!files.has(path)) throw new BlobNotFoundError();
+    if (options?.ifMatch && options.ifMatch !== files.get(path).etag) throw new BlobPreconditionFailedError();
+    files.delete(path);
+  },
 };
 
-const stub = 'data:text/javascript,export const { get, put, del, BlobPreconditionFailedError } = globalThis.cashlogTestBlob;';
+const stub = 'data:text/javascript,export const { get, put, del, list, head, BlobNotFoundError, BlobPreconditionFailedError } = globalThis.cashlogTestBlob;';
 const hooks = registerHooks({
   resolve(specifier, context, nextResolve) {
     return specifier === '@vercel/blob' ? { shortCircuit: true, url: stub } : nextResolve(specifier, context);
@@ -63,13 +85,13 @@ oldUser.hash = scryptSync(password, oldUser.salt, 32).toString('hex');
 beforeEach(() => {
   files.clear();
   userWrites.length = 0;
-  failRead = failWrite = beforeUserWrite = undefined;
+  failRead = failWrite = failDelete = beforeUserWrite = beforeWrite = beforeDelete = undefined;
   seed(userPath, oldUser);
   seed('bukuuang/meta.json', { owner: username });
 });
 
-async function request(handler, { method = 'GET', token, body, query = {} } = {}) {
-  const req = { method, headers: token ? { authorization: `Bearer ${token}` } : {}, body, query };
+async function request(handler, { method = 'GET', token, body, query = {}, ip } = {}) {
+  const req = { method, headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(ip ? { 'x-real-ip': ip } : {}) }, body, query };
   const res = {
     statusCode: 200,
     setHeader() {},
@@ -251,4 +273,177 @@ test('alamat IP tidak tersimpan mentah', async t => {
   tanpaJeda(t); await coba('203.0.113.7');
   const batas = [...files].filter(([k]) => k.startsWith('bukuuang/batas/'));
   assert.ok(batas.length); assert.doesNotMatch(JSON.stringify(batas), /203\.0\.113\.7/);
+});
+
+test('data tetap tersimpan saat ETag bacaan ditulis berbeda dari ETag penyimpanan', async () => {
+  seed(dataPath, { tx: { lama: { jml: 1 } } });
+  getEtag = (path, etag) => path === dataPath ? etag.replace(/"$/, '-gzip"') : etag;
+  try {
+    const token = await login();
+    const res = await request(data, { method: 'POST', token, body: { ops: [{ col: 'tx', id: 'baru', obj: { jml: 2 } }] } });
+    assert.equal(res.status, 200);
+    assert.deepEqual(Object.keys(stored(dataPath).tx), ['lama', 'baru']);
+    assert.equal((await hapus(token)).status, 200);
+    assert.ok(!files.has(dataPath) && !files.has(userPath));
+  } finally { getEtag = undefined; }
+});
+
+/* ---------- hapus akun permanen ---------- */
+const backupPrefix = `bukuuang/backup/${username}/`;
+const mediaPrefix = `bukuuang/media/${username}/`;
+const photo = mediaPrefix + 'foto-lama.jpg';
+const googlePath = 'bukuuang/google/identitas.json';
+const hapus = (token, pw = password, ip) => request(auth, { method: 'POST', token, ip, body: { mode: 'delete', password: pw } });
+const signin = pw => request(auth, { method: 'POST', body: { mode: 'login', username, password: pw } });
+const signup = () => request(auth, { method: 'POST', body: { mode: 'signup', username, password } });
+
+function pause() {
+  let enter, release;
+  const entered = new Promise(r => { enter = r; });
+  const released = new Promise(r => { release = r; });
+  return { entered, release, async stop() { enter(); await released; } };
+}
+
+test('hapus akun membersihkan semua halaman cadangan dan foto, serta memutus seluruh sesi', async () => {
+  seed(userPath, { ...oldUser, google: 'identitas' });
+  seed(googlePath, { u: username });
+  seed(dataPath, { tx: { lama: { jumlah: 50 } } });
+  for (let i = 0; i < 7; i++) seed(backupPrefix + i + '.json', {});
+  for (let i = 0; i < 1001; i++) seed(mediaPrefix + 'foto-' + i + '.jpg', {});
+  const untouched = ['bukuuang/meta.json', 'bukuuang/backup/pengguna2/0.json', 'bukuuang/media/pengguna2/foto.jpg'];
+  for (const p of untouched.slice(1)) seed(p, { tetangga: true });
+  const token = await login(), other = await login();
+  assert.equal((await request(auth, { token })).body.sandi, true);
+  assert.deepEqual(await hapus(token), { status: 200, body: { ok: true } });
+  for (const handler of [auth, data, media, scan]) assert.equal((await request(handler, { token: other })).status, 401);
+  assert.ok([...files.keys()].every(p => !p.startsWith(backupPrefix) && !p.startsWith(mediaPrefix)));
+  for (const p of [userPath, dataPath, googlePath]) assert.equal(files.has(p), false);
+  for (const p of untouched) assert.equal(files.has(p), true);
+  process.env.INITIAL_DATA = '{"tx":{"migrasi":{}}}';
+  try {
+    const replacement = await login('signup');
+    assert.deepEqual((await request(data, { token: replacement })).body.tx, {});
+    assert.equal((await request(data, { token })).status, 401);
+    assert.equal((await request(media, { token: replacement, query: { id: 'foto-lama' } })).status, 404);
+  } finally { delete process.env.INITIAL_DATA; }
+});
+
+test('password hapus yang salah dibatasi dan password benar mengembalikan jatah', async t => {
+  tanpaJeda(t);
+  const token = await login();
+  assert.equal((await hapus(token, { password }, 'ip-utama')).status, 403);
+  assert.deepEqual(await ulang(19, () => hapus(token, 'salah-sandi', 'ip-utama')), Array(19).fill(403));
+  assert.equal((await hapus(token, password, 'ip-utama')).status, 429);
+  assert.equal((await hapus(token, password, 'ip-lain')).status, 200);
+  const newToken = (await signup()).body.token;
+  assert.deepEqual(await ulang(20, () => hapus(newToken, 'salah-sandi', 'ip-lain')), Array(20).fill(403));
+});
+
+test('penghapusan yang gagal menolak semua sesi dan bisa diteruskan lewat password tanpa sesi', async t => {
+  tanpaJeda(t); t.mock.method(console, 'error', () => {});
+  const token = await login();
+  seed(photo, {}); failDelete = photo;
+  const failure = { status: 503, body: { error: 'Gagal menghapus akun sepenuhnya. Coba lagi sebentar' } };
+  assert.deepEqual(await hapus(token), failure);
+  assert.ok(stored(userPath).deleting);
+  assert.equal((await request(data, { token })).status, 401);
+  assert.equal((await logout(token)).status, 401);
+  assert.equal((await signin('salah-sandi')).status, 401);
+  assert.deepEqual(await signin(password), failure);
+  assert.equal((await signup()).status, 409);
+  failDelete = undefined;
+  assert.deepEqual(await signin(password), { status: 410, body: { error: 'Akun ini sudah dihapus' } });
+  assert.equal(files.has(photo), false);
+  assert.equal(files.has(userPath), false);
+});
+
+test('retry dengan sesi yang sama berhasil dan pendaftaran membersihkan tombstone usang', async t => {
+  t.mock.method(console, 'error', () => {});
+  let now = Date.now(); t.mock.method(Date, 'now', () => now);
+  const token = await login();
+  seed(photo, {}); failDelete = photo;
+  assert.equal((await hapus(token)).status, 503);
+  failDelete = undefined;
+  assert.equal((await hapus(token)).status, 200);
+  const next = await login('signup');
+  seed(photo, {}); failDelete = photo;
+  assert.equal((await hapus(next)).status, 503);
+  failDelete = undefined;
+  now += 5 * 60e3;
+  assert.equal((await signup()).status, 200);
+  assert.equal(files.has(photo), false);
+});
+
+test('dua proses hapus berjeda tidak menghapus versi data akun pengganti', async () => {
+  const token = await login(), other = await login();
+  const deletion = pause();
+  seed(dataPath, { tx: { lama: {} } });
+  beforeDelete = p => {
+    if (p !== dataPath) return;
+    beforeDelete = undefined;
+    return deletion.stop();
+  };
+  const first = hapus(token);
+  await deletion.entered;
+  assert.equal((await hapus(other)).status, 200);
+  assert.equal((await signup()).status, 200);
+  seed(dataPath, { tx: { baru: {} } });
+  deletion.release();
+  assert.equal((await first).status, 200);
+  assert.deepEqual(stored(dataPath).tx, { baru: {} });
+});
+
+test('tautan Google yang berpindah akun selama pembersihan tetap utuh', async () => {
+  seed(userPath, { ...oldUser, google: 'identitas' });
+  seed(googlePath, { u: username });
+  const token = await login();
+  beforeDelete = p => {
+    if (p !== googlePath) return;
+    beforeDelete = undefined;
+    seed(googlePath, { u: 'pengguna2' });
+  };
+  assert.equal((await hapus(token)).status, 200);
+  assert.deepEqual(stored(googlePath), { u: 'pengguna2' });
+});
+
+test('logout yang tertahan tidak menimpa status deleting', async t => {
+  t.mock.method(console, 'error', () => {});
+  const token = await login(), other = await login();
+  seed(photo, {}); failDelete = photo;
+  const write = pause();
+  beforeWrite = (p, body) => {
+    if (p !== userPath || !JSON.parse(body).revoked) return;
+    beforeWrite = undefined;
+    return write.stop();
+  };
+  const out = logout(token);
+  await write.entered;
+  assert.equal((await hapus(other)).status, 503);
+  write.release();
+  assert.equal((await out).status, 401);
+  assert.ok(stored(userPath).deleting);
+  assert.equal(stored(userPath).revoked, undefined);
+});
+
+test('data, cadangan, dan media yang terlambat ditulis dibersihkan setelah akun terhapus', async () => {
+  for (const kind of ['data', 'backup', 'media']) {
+    if (!files.has(userPath)) await login('signup');
+    const token = await login();
+    if (kind === 'backup') seed(dataPath, { tx: { lama: {} } });
+    const write = pause();
+    const prefix = { data: dataPath, backup: backupPrefix, media: mediaPrefix }[kind];
+    beforeWrite = p => {
+      if (!p.startsWith(prefix)) return;
+      beforeWrite = undefined;
+      return write.stop();
+    };
+    const upload = kind === 'media'
+      ? request(media, { method: 'POST', token, body: { image: 'data:image/jpeg;base64,YQ==' } })
+      : request(data, { method: 'POST', token, body: { ops: [{ col: 'tx', id: 'baru', obj: {} }] } });
+    await write.entered;
+    assert.equal((await hapus(token)).status, 200);
+    write.release();
+    assert.deepEqual(await upload, { status: 401, body: { error: 'login' } });
+    assert.ok([...files.keys()].every(p => !p.startsWith(prefix)));
+  }
 });

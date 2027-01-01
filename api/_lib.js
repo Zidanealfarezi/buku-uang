@@ -1,4 +1,4 @@
-import { get, put, BlobPreconditionFailedError } from '@vercel/blob';
+import { get, put, del, list, head, BlobNotFoundError, BlobPreconditionFailedError } from '@vercel/blob';
 import { scryptSync, randomBytes, timingSafeEqual, createHmac, createHash } from 'node:crypto';
 
 export const COLS = ['akun', 'tx', 'hutang', 'rutin', 'atur', 'paket'];
@@ -6,46 +6,83 @@ const EMPTY = Object.fromEntries(COLS.map(c => [c, {}]));
 const USERS = 'bukuuang/users/';
 const userPath = u => USERS + u + '.json';
 const dataPath = u => `bukuuang/data/${u}.json`;
+const DELETE_STALE_MS = 5 * 60e3;
+export const DELETE_FAILED = 'Gagal menghapus akun sepenuhnya. Coba lagi sebentar';
+export const ACCOUNT_DELETED = 'Akun ini sudah dihapus';
+export const AUTH_DEAD = Symbol('AUTH_DEAD');
+const etagOf = blob => (blob.etag || '').replace(/^W\//, '');
+function ignoreMissing(e) { if (!(e instanceof BlobNotFoundError)) throw e; return null; }
+const blobInfo = path => head(path).catch(ignoreMissing);
 
 /* A missing file is null. Any other failure throws: treating it as "empty" would let the next save wipe everything. */
 async function readBlob(path) {
-  const r = await get(path, { access: 'private', useCache: false });
+  const r = await get(path, { access: 'private', useCache: false }).catch(ignoreMissing);
   if (!r) return null;
   if (r.statusCode !== 200 || !r.stream) throw new Error('blob read ' + r.statusCode);
-  return { data: JSON.parse(await new Response(r.stream).text()), etag: (r.blob.etag || '').replace(/^W\//, '') };
+  return { data: JSON.parse(await new Response(r.stream).text()), etag: etagOf(r.blob), url: r.blob.url };
 }
 const readJson = async path => (await readBlob(path))?.data ?? null;
 async function writeJson(path, obj, { overwrite = true, etag } = {}) {
-  await put(path, JSON.stringify(obj), {
+  return put(path, JSON.stringify(obj), {
     access: 'private', allowOverwrite: overwrite, addRandomSuffix: false,
     contentType: 'application/json', cacheControlMaxAge: 60, ...(etag ? { ifMatch: etag } : {}),
   });
 }
 
+async function deleteVersion(path, etag) {
+  if (!etag) throw new Error('missing blob etag: ' + path);
+  try { await del(path, { ifMatch: etag }); return true; }
+  catch (e) {
+    if (e instanceof BlobNotFoundError) return true;
+    if (e instanceof BlobPreconditionFailedError) return false;
+    throw e;
+  }
+}
+export const discardWrite = (path, written) => deleteVersion(path, etagOf(written));
+
 /* ---------- data per user ---------- */
 const withCols = d => ({ ...structuredClone(EMPTY), ...(d || {}) });
 export const loadData = async u => withCols(await readJson(dataPath(u)));
-export const saveData = (u, d) => writeJson(dataPath(u), d);
+export const saveData = (u, d, options) => writeJson(dataPath(u), d, options);
 
 /** Read, change, write. Retries when another device saved in between, so neither loses its change. */
-export async function changeData(u, change) {
+export async function changeData(u, change, session) {
+  const check = async () => { if (!isLive(await getUser(u), session)) throw AUTH_DEAD; };
   for (let i = 0, lost = null; ; i++) {
+    if (i) await check();
     const cur = await readBlob(dataPath(u));
     // Refused although nobody changed the file: the store words its ETag differently, so save without the condition.
-    const etag = cur?.etag && cur.etag !== lost ? cur.etag : undefined;
+    const dataEtag = cur?.etag && cur.etag !== lost ? cur.etag : undefined;
     const d = withCols(cur?.data);
     const day = new Date().toISOString().slice(0, 10);
-    // First save of the day keeps yesterday's state: seven rolling copies, one per weekday.
-    if (cur && d.cadangan !== day) {
-      await writeJson(`bukuuang/backup/${u}/${new Date().getUTCDay()}.json`, cur.data).catch(() => {});
-      d.cadangan = day;
-    }
+    const backup = cur && d.cadangan !== day ? `bukuuang/backup/${u}/${new Date().getUTCDay()}.json` : null;
+    const previous = backup && await blobInfo(backup).catch(() => false);
+    if (backup) d.cadangan = day;
     change(d);
-    try { await writeJson(dataPath(u), d, { overwrite: !!cur, etag }); return d; }
-    catch (e) {
-      const clash = e instanceof BlobPreconditionFailedError || !cur;
+    let backupPut, dataPut;
+    try {
+      if (backup) {
+        // Keep yesterday's state in one of seven rolling copies.
+        const etag = previous && etagOf(previous);
+        if (previous === null || etag) {
+          backupPut = await writeJson(backup, cur.data, { overwrite: !!previous, etag }).catch(() => null);
+        }
+      }
+      dataPut = await writeJson(dataPath(u), d, { overwrite: !!cur, etag: dataEtag });
+      // The account may have been deleted meanwhile. Then this write must not stay behind.
+      await check();
+      return d;
+    } catch (e) {
+      if (e === AUTH_DEAD || ((backupPut || dataPut) && !isLive(await getUser(u), session))) {
+        await Promise.all([
+          dataPut && discardWrite(dataPath(u), dataPut),
+          backupPut && discardWrite(backup, backupPut),
+        ]);
+        throw AUTH_DEAD;
+      }
+      const clash = !dataPut && (e instanceof BlobPreconditionFailedError || !cur);
       if (!clash || i >= 5) throw e;
-      lost = etag;
+      lost = dataEtag;
       await new Promise(r => setTimeout(r, 60 + Math.random() * 200 * (i + 1)));
     }
   }
@@ -64,7 +101,7 @@ export { getUser as liveUser };
 
 /** Without a password the account can only be opened through its Google link. */
 export async function createUser(username, password, name, google) {
-  if (await getUser(username)) return false;
+  if (!(await usernameAvailable(username))) return false;
   const salt = randomBytes(16).toString('hex');
   const user = { name, salt, ...(password === null ? {} : { hash: hash(password, salt) }), ...(google ? { google } : {}), created: Date.now() };
   try { await writeJson(userPath(username), user, { overwrite: false }); }
@@ -75,15 +112,30 @@ export async function createUser(username, password, name, google) {
     await writeJson('bukuuang/meta.json', { owner: username, at: Date.now() });
     let init = EMPTY;
     try { if (process.env.INITIAL_DATA) init = { ...EMPTY, ...JSON.parse(process.env.INITIAL_DATA) }; } catch {}
-    await saveData(username, init);
+    if (!(await blobInfo(dataPath(username)))) {
+      const written = await saveData(username, init, { overwrite: false });
+      const current = await getUser(username);
+      if (!current || current.salt !== user.salt || current.deleting) await discardWrite(dataPath(username), written);
+    }
   }
   return user;
 }
+export function verifyPassword(user, password) {
+  if (typeof password !== 'string' || password.length > 128) return false;
+  const a = Buffer.from(hash(password, user?.hash ? user.salt : 'x'), 'hex');
+  const b = Buffer.from(user?.hash || '', 'hex');
+  return a.length === b.length && timingSafeEqual(a, b);
+}
 export async function checkPassword(username, password) {
   const u = await getUser(username);
-  if (!u?.hash) { hash(password, 'x'); return null; }
-  const a = Buffer.from(hash(password, u.salt), 'hex'), b = Buffer.from(u.hash, 'hex');
-  return a.length === b.length && timingSafeEqual(a, b) ? u : null;
+  return verifyPassword(u, password) && !u.deleting ? u : null;
+}
+export async function usernameAvailable(u) {
+  const cur = await readUser(u);
+  if (!cur) return true;
+  if (!cur.data.deleting || Date.now() - cur.data.deleting < DELETE_STALE_MS) return false;
+  await purgeDeletingAccount(u, cur);
+  return true;
 }
 
 /* ---------- attempt limits ---------- */
@@ -161,26 +213,28 @@ function readToken(t) {
   catch { return null; }
 }
 
-const isLive = (user, { sid, account, exp }) => !!user && exp > Date.now() && account === accountId(user) && !(user.revoked?.[sid] > Date.now());
+export const isDeleteSession = (user, { sid, account, exp }) => !!user && exp > Date.now() && account === accountId(user) && !(user.revoked?.[sid] > Date.now());
+export const isLive = (user, session) => !user?.deleting && isDeleteSession(user, session);
 
 /** Returns the authenticated session and user, or answers with an error and returns null. */
-export async function guard(req, res) {
+export async function guard(req, res, validate = isLive, blobError = 'simpan') {
   res.setHeader('Cache-Control', 'no-store');
   const h = req.headers.authorization || '';
   const session = typeof h === 'string' && h.startsWith('Bearer ') ? readToken(h.slice(7)) : null;
   if (session) {
     try {
       const user = await getUser(session.u);
-      if (isLive(user, session)) return { ...session, user };
+      if (validate(user, session)) return { ...session, user };
     } catch (e) {
       console.error(e);
-      res.status(503).json({ error: 'simpan' });
+      res.status(503).json({ error: blobError });
       return null;
     }
   }
   res.status(401).json({ error: 'login' });
   return null;
 }
+export const guardDelete = (req, res) => guard(req, res, isDeleteSession, DELETE_FAILED);
 
 /** Changes the user file of this exact account. Returns false when the account was reset meanwhile. */
 async function changeUser(u, account, change) {
@@ -188,7 +242,7 @@ async function changeUser(u, account, change) {
     const cur = await readUser(u);
     if (!cur || accountId(cur.data) !== account) return false;
     const next = change(cur.data);
-    if (!next) return true;
+    if (!next) return next !== false;
     if (!cur.etag) throw new Error('missing user etag');
     try {
       await writeJson(userPath(u), next, { etag: cur.etag });
@@ -198,8 +252,10 @@ async function changeUser(u, account, change) {
     }
   }
 }
-export const revokeSession = ({ u, sid, account }) => changeUser(u, account, d => {
+export const revokeSession = session => changeUser(session.u, session.account, d => {
+  const { sid } = session;
   const now = Date.now();
+  if (!isLive(d, session)) return d.revoked?.[sid] > now && !d.deleting ? null : false;
   const revoked = Object.fromEntries(Object.entries(d.revoked || {}).filter(([, exp]) => exp > now));
   if (revoked[sid]) return null;
   // A newer token can share this sid. Allow a day for renewals overlapping the write.
@@ -226,33 +282,116 @@ export function unseal(text, purpose) {
 const googlePath = g => `bukuuang/google/${g}.json`;
 async function readGoogle(g) {
   const link = await readBlob(googlePath(g)), user = link && await getUser(link.data.u);
-  return { link, account: user?.google === g ? { username: link.data.u, user } : null };
+  const owner = user?.google === g ? { username: link.data.u, user } : null;
+  return { link, account: owner?.user.deleting ? null : owner, deleting: owner?.user.deleting ? owner : null };
 }
-export const googleAccount = async g => (await readGoogle(g)).account;
+export async function googleAccount(g, recover = false) {
+  const { account, deleting } = await readGoogle(g);
+  return account || (recover ? deleting : null);
+}
 /** Points a Google account at a username. False when it already opens another account. */
-export async function claimGoogle(g, u) {
-  const { link, account } = await readGoogle(g);
-  if (account) return account.username === u;
+async function reserveGoogle(g, u) {
+  let { link, account, deleting } = await readGoogle(g);
+  if (deleting) {
+    if (Date.now() - deleting.user.deleting < DELETE_STALE_MS) return null;
+    await resumeDeletingAccount(deleting.username, deleting.user);
+    ({ link, account, deleting } = await readGoogle(g));
+    if (deleting) return null;
+  }
+  if (account) return account.username === u ? {} : null;
   // Another sign-up with this Google account may be between its two writes.
-  if (link && link.data.u !== u && link.data.at > Date.now() - 60e3) return false;
-  await writeJson(googlePath(g), { u, at: Date.now() }, link ? { etag: link.etag } : { overwrite: false });
-  return true;
+  if (link && link.data.u !== u && link.data.at > Date.now() - 60e3) return null;
+  if (link && !link.etag) throw new Error('missing Google link etag');
+  return writeJson(googlePath(g), { u, at: Date.now(), nonce: randomBytes(16).toString('hex') }, link ? { etag: link.etag } : { overwrite: false });
 }
+export const claimGoogle = async (g, u) => !!(await reserveGoogle(g, u));
 export async function linkGoogle(session, g) {
   const user = await getUser(session.u);
   if (!isLive(user, session)) return 'gagal';
   if (user.google) return user.google === g ? 'terhubung' : 'sudah';
-  if (!(await claimGoogle(g, session.u))) return 'dipakai';
+  const claim = await reserveGoogle(g, session.u);
+  if (!claim) return 'dipakai';
   let hasil = 'terhubung';
   const ada = await changeUser(session.u, session.account, d => {
     if (!isLive(d, session)) { hasil = 'gagal'; return null; }
     if (d.google) { hasil = d.google === g ? 'terhubung' : 'sudah'; return null; }
     return { ...d, google: g };
   });
+  if ((!ada || hasil !== 'terhubung') && claim.etag && (await getUser(session.u))?.google !== g) {
+    await discardWrite(googlePath(g), claim);
+  }
   return ada ? hasil : 'gagal';
 }
-export const unlinkGoogle = ({ u, account }) => changeUser(u, account, d => {
+export const unlinkGoogle = session => changeUser(session.u, session.account, d => {
+  if (!isLive(d, session)) return false;
   if (!d.google) return null;
   const { google, ...rest } = d;
   return rest;
 });
+
+/* ---------- permanent account deletion ---------- */
+async function* blobPages(prefix) {
+  let cursor;
+  do {
+    const page = await list({ prefix, cursor, limit: 1000 });
+    yield page.blobs;
+    cursor = page.hasMore ? page.cursor : undefined;
+    if (page.hasMore && !cursor) throw new Error('missing blob cursor');
+  } while (cursor);
+}
+
+async function purgeDeletingAccount(u, tombstone) {
+  const salt = tombstone.data.salt;
+  const current = async () => {
+    const cur = await readUser(u);
+    return cur?.data.salt === salt && cur.data.deleting ? cur : null;
+  };
+  for (let i = 0; i < 3; i++) {
+    // Read each version before checking ownership, so a delayed purge cannot target a replacement account.
+    const main = await blobInfo(dataPath(u));
+    if (!(await current())) return;
+    if (main && !(await deleteVersion(dataPath(u), etagOf(main))) && await blobInfo(dataPath(u))) continue;
+    const artifacts = [];
+    for (const kind of ['backup', 'media']) {
+      for await (const page of blobPages('bukuuang/' + kind + '/' + u + '/')) artifacts.push(...page);
+    }
+    if (!(await current())) return;
+    let clash = false;
+    for (let j = 0; j < artifacts.length; j += 20) {
+      const deleted = await Promise.allSettled(artifacts.slice(j, j + 20).map(async b =>
+        await deleteVersion(b.pathname, etagOf(b)) || !(await blobInfo(b.pathname))));
+      for (const result of deleted) {
+        if (result.status === 'rejected') throw result.reason;
+        if (!result.value) clash = true;
+      }
+    }
+    if (clash) continue;
+    const g = tombstone.data.google;
+    const link = g && await readBlob(googlePath(g));
+    const cur = await current();
+    if (!cur) return;
+    if (!(await deleteVersion(userPath(u), cur.etag))) continue;
+    // Last, so a Google-only owner can still sign in to finish a failed cleanup. Without its user the link opens nothing.
+    if (link?.data.u === u) await deleteVersion(googlePath(g), link.etag).catch(console.error);
+    return;
+  }
+  if (await current()) throw new Error('deleting account changed during cleanup');
+}
+
+export async function resumeDeletingAccount(u, user) {
+  const cur = await readUser(u);
+  if (cur?.data.salt === user.salt && cur.data.deleting) await purgeDeletingAccount(u, cur);
+}
+
+export async function deleteAccount(session) {
+  const { u, account } = session;
+  for (let i = 0; ; i++) {
+    const cur = await readUser(u);
+    if (!cur || accountId(cur.data) !== account) return true;
+    if (!isDeleteSession(cur.data, session)) return false;
+    if (cur.data.deleting) { await purgeDeletingAccount(u, cur); return true; }
+    if (!cur.etag) throw new Error('missing user etag');
+    try { await writeJson(userPath(u), { ...cur.data, deleting: Date.now() }, { etag: cur.etag }); }
+    catch (e) { if (!(e instanceof BlobPreconditionFailedError) || i >= 5) throw e; }
+  }
+}

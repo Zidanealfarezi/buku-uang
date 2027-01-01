@@ -1,4 +1,4 @@
-import { COLS as NAMES, guard, loadData, changeData } from './_lib.js';
+import { COLS as NAMES, guard, loadData, changeData, AUTH_DEAD } from './_lib.js';
 
 const COLS = new Set(NAMES);
 const ID = /^[A-Za-z0-9_-]{1,40}$/;
@@ -21,9 +21,10 @@ export default async function handler(req, res) {
       const before = JSON.stringify(d).length;
       for (const o of ops) { if (o.obj === null) delete d[o.col][o.id]; else d[o.col][o.id] = o.obj; }
       if (JSON.stringify(d).length > Math.max(4_000_000, before)) throw Object.assign(new Error('penuh'), { full: true });
-    });
+    }, session);
     return res.json(d);
   } catch (e) {
+    if (e === AUTH_DEAD) return res.status(401).json({ error: 'login' });
     if (e.full) return res.status(413).json({ error: 'penuh' });
     console.error(e);
     return res.status(503).json({ error: 'simpan' });

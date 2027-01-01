@@ -21,6 +21,7 @@ export class Server {
   constructor(data = {}) { this.data = { budi: isi(data) }; }
   online = true; permintaan = []; token = new Map([['t-budi', 'budi']]); batas = Infinity; hapus = [];
   google = { enabled: false };
+  sandiHapus = 'rahasia123'; hasilHapus = []; terputus = new Set();
   tahan = null; // fungsi async opsional: menahan jawaban
   async fetch(url, o = {}) {
     const metode = o.method || 'GET', isiBody = o.body ? JSON.parse(o.body) : null, auth = o.headers?.authorization?.slice(7);
@@ -33,12 +34,21 @@ export class Server {
     if (url === '/api/google') {
       const g = this.google, st = u => g.akun?.[u] ?? g;
       if (metode === 'GET') {
-        if (!g.enabled || !auth) return j(200, { enabled: !!g.enabled });
-        const u = this.token.get(auth); if (!u) return j(401, {});
-        const a = st(u); return j(200, { enabled: true, terhubung: !!a.terhubung, sandi: a.sandi ?? true });
+        if (!auth) return j(200, { enabled: !!g.enabled });
+        const u = this.token.get(auth); if (!u || this.terputus.has(u)) return j(401, {});
+        const a = st(u); return j(200, { enabled: !!g.enabled, terhubung: !!a.terhubung, sandi: a.sandi ?? true });
       }
       if (!g.enabled) return j(404, { error: 'Login Google belum diaktifkan' });
+      if (body?.mode === 'mulai' && body.aksi === 'hapus') {
+        const u = this.token.get(auth); if (!u) return j(401, {});
+        if (st(u).sandi !== false || !st(u).terhubung) return j(409, { error: 'Gunakan password untuk menghapus akun ini' });
+      }
       if (body?.mode === 'mulai') { if (auth && !this.token.get(auth)) return j(401, {}); return j(200, { url: 'https://accounts.google.com/o/oauth2/v2/auth?state=tes' }); }
+      if (body?.mode === 'hapus') {
+        const u = this.token.get(auth); if (!u) return j(401, {});
+        if (!g.tiketHapus) return j(403, { error: 'Konfirmasi Google sudah habis. Ulangi dari menu Dompet' });
+        return this.#hapusAkun(u, j);
+      }
       if (body?.mode === 'putus') {
         const u = this.token.get(auth); if (!u) return j(401, {});
         const a = st(u); if (!(a.sandi ?? true)) return j(409, { error: 'Akun ini tidak punya password, jadi Google tidak bisa diputus' });
@@ -46,6 +56,7 @@ export class Server {
       }
       if (!g.tiket) return j(401, { error: 'Waktu login Google habis. Coba lagi' });
       if (body?.mode === 'selesai') {
+        if (this.terputus.has(g.tiket.username)) return this.#hapusAkun(g.tiket.username, j, 410);
         if (g.tiket.username) { const u = g.tiket.username, t = 't-' + u; this.token.set(t, u); this.data[u] ??= isi({}); return j(200, { token: t, username: u, name: g.tiket.name || u }); }
         return j(200, { baru: true, name: g.tiket.name || '' });
       }
@@ -57,8 +68,21 @@ export class Server {
       }
       return j(400, { error: 'mode' });
     }
-    if (url === '/api/auth' && body && body.mode !== 'logout') { const t = 't-' + body.username; this.token.set(t, body.username); this.data[body.username] ??= isi({}); return j(200, { token: t, username: body.username, name: body.username }); }
+    if (url === '/api/auth' && body?.mode === 'delete') {
+      const u = this.token.get(auth); if (!u) return j(401, {});
+      if ((this.google.akun?.[u] ?? this.google).sandi === false) return j(409, { error: 'Akun ini masuk lewat Google' });
+      if (body.password !== this.sandiHapus) return j(403, { error: 'Password salah' });
+      return this.#hapusAkun(u, j);
+    }
+    if (url === '/api/auth' && body && body.mode !== 'logout') {
+      if (body.mode === 'login' && this.terputus.has(body.username)) {
+        if (body.password !== this.sandiHapus) return j(401, { error: 'Username atau password salah' });
+        return this.#hapusAkun(body.username, j, 410);
+      }
+      const t = 't-' + body.username; this.token.set(t, body.username); this.data[body.username] ??= isi({}); return j(200, { token: t, username: body.username, name: body.username });
+    }
     const u = this.token.get(auth); if (!u) return j(401, {});
+    if (this.terputus.has(u)) return j(401, {});
     if (url === '/api/auth') { if (body?.mode === 'logout') this.token.delete(auth); return j(200, { ok: true }); }
     if (url === '/api/scan') return j(200, { enabled: false });
     if (url.startsWith('/api/media')) { if (metode === 'DELETE') this.hapus.push(decodeURIComponent(url.split('id=')[1])); return j(200, { id: 'foto-baru' }); }
@@ -68,6 +92,14 @@ export class Server {
     for (const x of body.ops) if (x.obj === null) delete d[x.col][x.id]; else d[x.col][x.id] = x.obj;
     if (ukur(d) > Math.max(this.batas, awal)) return j(413, {});
     this.data[u] = d; return j(200, salin(d));
+  }
+  #hapusAkun(u, j, selesai = 200) {
+    const status = this.hasilHapus.shift();
+    if (status === 503) { this.terputus.add(u); return j(status, { error: 'Gagal menghapus akun sepenuhnya. Coba lagi sebentar' }); }
+    if (status === 429) return j(status, { error: 'Terlalu banyak percobaan. Coba lagi nanti' });
+    delete this.data[u]; this.terputus.delete(u);
+    for (const [t, akun] of this.token) if (akun === u) this.token.delete(t);
+    return selesai === 410 ? j(410, { error: 'Akun ini sudah dihapus' }) : j(200, { ok: true });
   }
   kirim() { return this.permintaan.filter(p => p.url === '/api/data' && p.metode === 'POST'); }
 }
@@ -100,6 +132,7 @@ export function buka(server, { ls = new Penyimpanan(), masuk = 'budi', jam, kunc
   const tab = { $, ls, jendela, waktu, pindah, riwayat, loc,
     klik: dataset => { const b = new Elemen(); b.dataset = dataset; return dok.picu('click', { target: { closest: () => b } }); },
     isiDialog: v => { nilai = v; return $('dF').picu('submit'); },
+    batalDialog: () => $('dF').picu('click', { target: $('hapusBatal') }),
     hapusDialog: () => $('dF').picu('click', { target: { closest: s => s === '[data-dhapus]' } }),
     catat(jml, ket = '') { $('addB').picu('click'); $('amt').picu('input', { target: { value: String(jml) } }); $('note').value = ket; return $('form').picu('submit'); },
     jalankan: async ms => { for (const t of [...waktu]) if (t.ms <= ms) { waktu.splice(waktu.indexOf(t), 1); await t.f(); } await tenang(); } };

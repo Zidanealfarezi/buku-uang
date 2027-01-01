@@ -5,17 +5,35 @@ import test, { beforeEach } from 'node:test';
 
 const files = new Map(); let versi = 0;
 class BlobPreconditionFailedError extends Error {}
+class BlobNotFoundError extends Error {}
+let delGagal;
 globalThis.blobTes = {
   BlobPreconditionFailedError,
+  BlobNotFoundError,
   async get(p) { const e = files.get(p); return e ? { statusCode: 200, stream: new Response(e.text).body, blob: { etag: e.etag } } : null; },
   async put(p, text, o) {
     const c = files.get(p);
     if (o.ifMatch && o.ifMatch !== c?.etag) throw new BlobPreconditionFailedError();
     if (c && !o.allowOverwrite) throw new Error('blob exists');
-    files.set(p, { text, etag: `"${++versi}"` });
+    const etag = `"${++versi}"`;
+    files.set(p, { text, etag });
+    return { etag, url: p };
+  },
+  async head(p) {
+    if (!files.has(p)) throw new BlobNotFoundError();
+    return { etag: files.get(p).etag };
+  },
+  async list({ prefix }) {
+    return { blobs: [...files].filter(([p]) => p.startsWith(prefix)).map(([pathname, { etag }]) => ({ pathname, etag })), hasMore: false };
+  },
+  async del(p, o) {
+    if (p === delGagal) throw new Error('blob delete unavailable');
+    if (!files.has(p)) throw new BlobNotFoundError();
+    if (o?.ifMatch && o.ifMatch !== files.get(p).etag) throw new BlobPreconditionFailedError();
+    files.delete(p);
   },
 };
-const hooks = registerHooks({ resolve: (s, c, n) => s === '@vercel/blob' ? { shortCircuit: true, url: 'data:text/javascript,export const { get, put, BlobPreconditionFailedError } = globalThis.blobTes;' } : n(s, c) });
+const hooks = registerHooks({ resolve: (s, c, n) => s === '@vercel/blob' ? { shortCircuit: true, url: 'data:text/javascript,export const { get, put, del, list, head, BlobNotFoundError, BlobPreconditionFailedError } = globalThis.blobTes;' } : n(s, c) });
 const [{ default: google }, { default: auth }] = await Promise.all([import('../api/google.js'), import('../api/auth.js')]);
 hooks.deregister();
 Object.assign(process.env, { SESSION_SECRET: 'tes', ALLOW_SIGNUP: '1' });
@@ -24,7 +42,7 @@ let klaim, tokenStatus, permintaan;
 beforeEach(t => {
   files.clear(); files.set('bukuuang/meta.json', { text: '{}', etag: '"0"' });
   Object.assign(process.env, { GOOGLE_CLIENT_ID: 'klien', GOOGLE_CLIENT_SECRET: 'rahasia', ALLOW_SIGNUP: '1' });
-  klaim = {}; tokenStatus = 200; permintaan = [];
+  klaim = {}; tokenStatus = 200; permintaan = []; delGagal = undefined;
 });
 const isiJwt = p => 'h.' + Buffer.from(JSON.stringify(p)).toString('base64url') + '.s';
 
@@ -167,4 +185,144 @@ test('tanpa rahasia server, sesi dan tiket tidak diterbitkan', async t => {
   t.mock.method(console, 'error', () => {});
   const lama = process.env.SESSION_SECRET; delete process.env.SESSION_SECRET; delete process.env.BLOB_READ_WRITE_TOKEN;
   try { assert.equal((await browser().post('mulai')).status, 503); } finally { process.env.SESSION_SECRET = lama; }
+});
+
+/* ---------- konfirmasi hapus akun ---------- */
+const HAPUS = '__Host-cashlog-hapus';
+const userBudi = 'bukuuang/users/budi.json';
+const dataBudi = 'bukuuang/data/budi.json';
+const backupBudi = 'bukuuang/backup/budi/0.json';
+const mediaBudi = 'bukuuang/media/budi/foto.jpg';
+const linkBudi = 'bukuuang/google/' + createHash('sha256').update('google:111').digest('hex') + '.json';
+const mulaiHapus = (b, token) => b.post('mulai', { aksi: 'hapus' }, token);
+const hapus = (b, token) => b.post('hapus', {}, token);
+const queryHapus = async (b, token) => {
+  const r = await mulaiHapus(b, token);
+  assert.equal(r.status, 200);
+  const q = new URL(r.body.url).searchParams;
+  assert.equal(q.get('prompt'), 'select_account');
+  assert.equal(q.get('code_challenge_method'), 'S256');
+  return q;
+};
+async function akunGoogle(b) {
+  await b.lewat('111');
+  const r = await b.post('daftar', { username: 'budi' });
+  assert.equal(r.status, 200);
+  return r.body.token;
+}
+const simpan = p => files.set(p, { text: '{}', etag: `"${++versi}"` });
+
+test('konfirmasi Google hanya menerbitkan tiket dan POST menghapus seluruh akun', async () => {
+  const b = browser(), token = await akunGoogle(b);
+  const lama = [userBudi, dataBudi, backupBudi, mediaBudi, linkBudi];
+  for (const p of [dataBudi, backupBudi, mediaBudi]) simpan(p);
+  assert.equal((await b.minta(auth, { body: { mode: 'delete', password: 'kata-sandi' }, token })).status, 409);
+  assert.equal(await b.balik(await queryHapus(b, token), '111'), '/?google=hapus');
+  assert.ok(b.toples.has(HAPUS));
+  assert.ok(lama.every(p => files.has(p)));
+  assert.deepEqual((await hapus(b, token)).body, { ok: true });
+  assert.ok(lama.every(p => !files.has(p)));
+  assert.ok(!b.toples.has(HAPUS));
+  await b.lewat('111');
+  assert.deepEqual((await b.post('selesai')).body, { baru: true, name: 'Budi' });
+});
+
+test('akun Google berbeda, password, dan sesi yang dicabut tidak dapat konfirmasi hapus', async () => {
+  const b = browser(), token = await akunGoogle(b);
+  const sandi = (await b.sandi('signup', 'lama')).body.token;
+  assert.equal((await mulaiHapus(b)).status, 401);
+  assert.equal((await mulaiHapus(b, sandi)).status, 409);
+  assert.equal(await b.balik(await queryHapus(b, token), '222'), '/?google=beda');
+  assert.ok(!b.toples.has(HAPUS));
+  const q = await queryHapus(b, token);
+  await b.minta(auth, { token, body: { mode: 'logout' } });
+  assert.equal(await b.balik(q, '111'), '/?google=gagal');
+  assert.ok(!b.toples.has(HAPUS));
+});
+
+test('tiket hapus menolak cookie beda fungsi, sesi lain, dan masa berlaku habis', async t => {
+  let now = Date.now(); t.mock.method(Date, 'now', () => now);
+  const b = browser(), token = await akunGoogle(b);
+  await queryHapus(b, token);
+  b.toples.set(HAPUS, b.toples.get('__Host-cashlog-alur'));
+  assert.equal((await hapus(b, token)).status, 403);
+  await b.lewat('111');
+  b.toples.set(HAPUS, b.toples.get('__Host-cashlog-tiket'));
+  assert.equal((await hapus(b, token)).status, 403);
+  const second = (await b.post('selesai')).body.token;
+  assert.equal(await b.balik(await queryHapus(b, token), '111'), '/?google=hapus');
+  assert.equal((await hapus(b, second)).status, 403);
+  assert.ok(!b.toples.has(HAPUS));
+  assert.equal(await b.balik(await queryHapus(b, token), '111'), '/?google=hapus');
+  now += 5 * 60e3;
+  const expired = await hapus(b, token);
+  assert.equal(expired.status, 403);
+  assert.deepEqual(expired.body, { error: 'Konfirmasi Google sudah habis. Ulangi dari menu Dompet' });
+  assert.ok(files.has(userBudi));
+});
+
+test('Google menyimpan tiket saat 503 dan mengizinkan konfirmasi ulang pada tombstone', async t => {
+  t.mock.method(console, 'error', () => {});
+  const b = browser(), token = await akunGoogle(b);
+  simpan(mediaBudi); delGagal = mediaBudi;
+  assert.equal(await b.balik(await queryHapus(b, token), '111'), '/?google=hapus');
+  const tiket = b.toples.get(HAPUS);
+  assert.equal((await hapus(b, token)).status, 503);
+  assert.equal(b.toples.get(HAPUS), tiket);
+  assert.equal(await b.balik(await queryHapus(b, token), '111'), '/?google=hapus');
+  delGagal = undefined;
+  assert.equal((await hapus(b, token)).status, 200);
+  assert.ok(!files.has(mediaBudi) && !files.has(userBudi));
+});
+
+test('login Google tanpa sesi melanjutkan penghapusan yang gagal di langkah terakhir', async t => {
+  t.mock.method(console, 'error', () => {});
+  const b = browser(), token = await akunGoogle(b);
+  delGagal = userBudi;
+  assert.equal(await b.balik(await queryHapus(b, token), '111'), '/?google=hapus');
+  assert.equal((await hapus(b, token)).status, 503);
+  assert.ok(files.has(userBudi));
+  const c = browser(); await c.lewat('111');
+  assert.equal((await c.post('selesai')).status, 503);
+  delGagal = undefined;
+  const selesai = await c.post('selesai');
+  assert.equal(selesai.status, 410);
+  assert.deepEqual(selesai.body, { error: 'Akun ini sudah dihapus' });
+  assert.ok(!files.has(userBudi) && !files.has(linkBudi));
+});
+
+test('masuk dengan akun Google baru tidak membaca file pengguna lain', async () => {
+  const b = browser(); await b.sandi('signup', 'tetangga');
+  const asli = files.get.bind(files), dibaca = [];
+  files.get = p => { dibaca.push(p); return asli(p); };
+  try {
+    await b.lewat('999'); assert.equal((await b.post('selesai')).body.baru, true);
+    assert.equal((await b.post('daftar', { username: 'baru' })).status, 200);
+  } finally { delete files.get; }
+  assert.deepEqual(dibaca.filter(p => p.includes('tetangga')), []);
+});
+
+test('status Google tetap memuat jenis akun saat konfigurasi OAuth nonaktif', async () => {
+  const b = browser(), token = await akunGoogle(b);
+  const sandi = (await b.sandi('signup', 'lama')).body.token;
+  delete process.env.GOOGLE_CLIENT_SECRET;
+  assert.deepEqual((await status(b)).body, { enabled: false });
+  assert.deepEqual((await status(b, token)).body, { enabled: false, terhubung: true, sandi: false });
+  assert.deepEqual((await status(b, sandi)).body, { enabled: false, terhubung: false, sandi: true });
+  assert.equal((await mulaiHapus(b, token)).status, 404);
+});
+
+test('klaim Google menunggu tombstone baru dan membersihkan tombstone usang', async t => {
+  t.mock.method(console, 'error', () => {});
+  let now = Date.now(); t.mock.method(Date, 'now', () => now);
+  const b = browser(), token = await akunGoogle(b);
+  simpan(mediaBudi); delGagal = mediaBudi;
+  assert.equal(await b.balik(await queryHapus(b, token), '111'), '/?google=hapus');
+  assert.equal((await hapus(b, token)).status, 503);
+  const c = browser(); await c.lewat('111');
+  assert.equal((await c.post('daftar', { username: 'baru' })).status, 409);
+  delGagal = undefined; now += 5 * 60e3;
+  assert.equal((await c.post('daftar', { username: 'baru' })).status, 200);
+  assert.equal(JSON.parse(files.get(linkBudi).text).u, 'baru');
+  assert.ok(!files.has(userBudi) && !files.has(mediaBudi));
 });

@@ -10,6 +10,7 @@ Pencatat uang pribadi berbentuk web app, dioptimalkan untuk iPhone, di-hosting d
 - Transaksi rutin, hutang dan piutang (cicilan, bayar sebagian), kategori sendiri, batas belanja, cocokkan saldo
 - Paket COD: tanggal pesan, perkiraan tiba, tanggal sampai, dan siapa yang bayar; kalau dibayar orang lain otomatis jadi hutang
 - Laporan bulanan dan tahunan, unduh Excel
+- Hapus akun permanen dari menu Dompet
 - Mode terang dan gelap mengikuti perangkat
 
 ## Arsitektur
@@ -46,6 +47,13 @@ Hapus file `bukuuang/users/<username>.json` dari Blob store (dashboard Vercel â†
 
 Akun lama menghubungkan Google dari menu Dompet. Akun yang dibuat lewat Google tidak punya password.
 
+## Hapus akun permanen
+Masuk ke Cashlog, buka **Dompet**, lalu pilih **Hapus akun permanen**. Konfirmasi dengan password Cashlog atau, untuk akun khusus Google, lakukan konfirmasi ulang lewat Google dan pilih **Hapus permanen** saat kembali ke Cashlog. Unduh Excel dari menu Dompet terlebih dahulu jika ingin menyimpan salinan catatan.
+
+Penghapusan mencakup profil, catatan, cadangan, foto, tautan Google, dan sesi akun di semua perangkat. Jika proses terputus, coba lagi dari dialog. Jika sesi berakhir, masuk dengan password yang benar atau akun Google yang terhubung untuk menuntaskan penghapusan.
+
+Panduan publik tersedia di [hapus-akun.html](hapus-akun.html).
+
 ## Batas percobaan
 Login gagal dibatasi 20 kali per 15 menit untuk satu alamat IP dan 50 kali per jam untuk satu username; pendaftaran 10 kali per jam untuk satu alamat IP. Hitungannya di `bukuuang/batas/` (nama file di-hash). Perangkat yang sudah masuk tidak terpengaruh.
 
@@ -60,4 +68,4 @@ Masuk menghasilkan sesi 60 hari yang dapat diperpanjang lewat `GET /api/auth`. `
 Folder `android/` membungkus situs ini sebagai Trusted Web Activity: isinya selalu mengikuti situs, jadi APK hanya perlu dibuat ulang kalau ikon, nama, atau alamatnya berubah. GitHub Actions **APK Android** merakitnya dengan secret `KUNCI_P12` (base64) dan `KUNCI_PASSWORD`. Naikkan `versionCode` di setiap rilis. `.well-known/assetlinks.json` harus tayang di situs utama supaya bilah alamat tersembunyi.
 
 ## Uji
-`node --test test/struk.test.mjs test/api.test.mjs test/app.test.mjs test/google.test.mjs test/android.test.mjs`
+`node --test test/struk.test.mjs test/api.test.mjs test/app.test.mjs test/google.test.mjs test/android.test.mjs test/sw.test.mjs`
