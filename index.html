@@ -198,6 +198,7 @@ textarea,input[type=search],input[type=month]{width:100%;min-height:46px;border:
 .ln{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}.ln:first-of-type{border-top:0}.ln .t{flex:1}.ln .t b{display:block}.ln .t small{color:var(--mute);font-size:13px}
 .debt{flex-wrap:wrap}.debt .t{border:0;background:none;color:inherit;text-align:left;padding:0;cursor:pointer;font-size:15px}
 .del{background:none;border:0;color:var(--out);font-weight:700;font-size:14px;min-height:44px;width:100%;margin-top:6px;cursor:pointer}
+.ln.cad>:not(.t){width:72px;text-align:right}
 .fg{margin-top:12px}.hint{font-size:13px;color:var(--mute);margin:6px 2px 0}
 .hapus-akun{border:1px solid var(--line);margin-top:24px}.hapus-akun .del{width:auto;display:block;padding:0;text-align:left}.hapus-akun a,.lfoot a{color:var(--green)}
 .withb{display:flex;gap:8px}.withb input{flex:1}
@@ -293,7 +294,7 @@ button.av{border:0;padding:0;overflow:hidden;font-size:16px;cursor:pointer}.av i
     <div class="card"><b>Rutin tiap bulan atau minggu</b><div id="rutList"></div><button type="button" class="pill more" id="addRut">+ Tambah gaji atau tagihan</button></div>
     <div class="card"><b>Kategori</b><div id="katList"></div></div>
     <div class="card" id="gKartu" hidden><b>Akun Google</b><p class="hint" id="gStatus"></p><button type="button" class="pill more" id="gBtn" hidden></button></div>
-    <button type="button" class="save" id="xls">Unduh Excel</button><button type="button" class="del" id="logout">Keluar dari Cashlog</button>
+    <button type="button" class="save" id="xls">Unduh Excel</button><button type="button" class="pill more" id="cadB">Pulihkan cadangan</button><button type="button" class="del" id="logout">Keluar dari Cashlog</button>
     <div class="card hapus-akun">
       <b>Hapus akun</b>
       <p class="hint">Menghapus akun, semua catatan, cadangan, dan foto secara permanen.</p>

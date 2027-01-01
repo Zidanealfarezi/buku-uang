@@ -21,6 +21,7 @@ export class Server {
   constructor(data = {}) { this.data = { budi: isi(data) }; }
   online = true; permintaan = []; token = new Map([['t-budi', 'budi']]); batas = Infinity; hapus = [];
   google = { enabled: false };
+  cadangan = {}; hasilPulih = 0;
   sandiHapus = 'rahasia123'; hasilHapus = []; terputus = new Set();
   tahan = null; // fungsi async opsional: menahan jawaban
   async fetch(url, o = {}) {
@@ -84,6 +85,13 @@ export class Server {
     const u = this.token.get(auth); if (!u) return j(401, {});
     if (this.terputus.has(u)) return j(401, {});
     if (url === '/api/auth') { if (body?.mode === 'logout') this.token.delete(auth); return j(200, { ok: true }); }
+    if (url.startsWith('/api/cadangan')) {
+      const c = this.cadangan, id = body?.id ?? new URLSearchParams(url.split('?')[1]).get('id');
+      if (!id) return j(200, { daftar: Object.entries(c).map(([id, x]) => ({ id, waktu: x.waktu })) });
+      if (metode === 'GET') return j(200, { id, waktu: c[id].waktu, jumlah: Object.fromEntries(COLS.map(k => [k, Object.keys(c[id].data[k] || {}).length])), terakhir: '2026-12-30' });
+      if (this.hasilPulih) return j(this.hasilPulih, { error: 'Cadangan ini sudah berganti. Pilih lagi' });
+      this.data[u] = isi(c[id].data); return j(200, salin(this.data[u]));
+    }
     if (url === '/api/scan') return j(200, { enabled: false });
     if (url.startsWith('/api/media')) { if (metode === 'DELETE') this.hapus.push(decodeURIComponent(url.split('id=')[1])); return j(200, { id: 'foto-baru' }); }
     if (metode === 'GET') return j(200, salin(this.data[u]));

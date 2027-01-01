@@ -10,6 +10,7 @@ Pencatat uang pribadi berbentuk web app, dioptimalkan untuk iPhone, di-hosting d
 - Transaksi rutin, hutang dan piutang (cicilan, bayar sebagian), kategori sendiri, batas belanja, cocokkan saldo
 - Paket COD: tanggal pesan, perkiraan tiba, tanggal sampai, dan siapa yang bayar; kalau dibayar orang lain otomatis jadi hutang
 - Laporan bulanan dan tahunan, unduh Excel
+- Pulihkan cadangan harian dari menu Dompet; pemulihan terakhir bisa dibatalkan
 - Sisa aman per hari di Beranda: uang siap pakai dikurangi tagihan rutin dan hutang sebelum pemasukan berikutnya
 - Hapus akun permanen dari menu Dompet
 - Mode terang dan gelap mengikuti perangkat
@@ -19,6 +20,7 @@ Pencatat uang pribadi berbentuk web app, dioptimalkan untuk iPhone, di-hosting d
 - `api/data.js` — baca/tulis data (GET, POST ops)
 - `api/auth.js` — daftar & masuk (password di-hash scrypt, sesi token HMAC 60 hari)
 - `api/google.js` — masuk dengan Google (opsional)
+- `api/cadangan.js` — daftar dan pemulihan cadangan (`pulih.json` menyimpan keadaan sebelum pemulihan terakhir)
 - `api/scan.js` — baca foto struk lewat Claude API (opsional)
 - `api/media.js` — simpan & tampilkan foto lampiran (private, per akun)
 - Database: **Vercel Blob (private)** — `bukuuang/users/<username>.json` dan `bukuuang/data/<username>.json`; cadangan harian 7 hari terakhir di `bukuuang/backup/<username>/<0-6>.json`

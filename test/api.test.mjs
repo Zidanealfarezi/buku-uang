@@ -17,7 +17,7 @@ let getEtag, failRead, failWrite, failDelete, beforeUserWrite, beforeWrite, befo
 class BlobPreconditionFailedError extends Error {}
 class BlobNotFoundError extends Error {}
 function seed(path, data) {
-  files.set(path, { text: JSON.stringify(data), etag: `"${++version}"` });
+  files.set(path, { text: JSON.stringify(data), etag: `"${++version}"`, uploadedAt: new Date() });
 }
 const stored = path => JSON.parse(files.get(path).text);
 
@@ -41,19 +41,19 @@ globalThis.cashlogTestBlob = {
     if (options.ifMatch && options.ifMatch !== current?.etag) throw new BlobPreconditionFailedError();
     if (current && !options.allowOverwrite) throw new Error('blob exists');
     const etag = `"${++version}"`;
-    files.set(path, { text: body, etag });
+    files.set(path, { text: body, etag, uploadedAt: new Date() });
     return { etag, url: path };
   },
   async head(path) {
     const entry = files.get(path);
     if (!entry) throw new BlobNotFoundError();
-    return { etag: entry.etag };
+    return { etag: entry.etag, uploadedAt: entry.uploadedAt };
   },
   async list({ prefix, cursor, limit }) {
     const paths = [...files.keys()].filter(p => p.startsWith(prefix)).sort();
     const start = Number(cursor || 0);
     const end = start + limit;
-    return { blobs: paths.slice(start, end).map(pathname => ({ pathname, etag: files.get(pathname).etag })), cursor: String(end), hasMore: end < paths.length };
+    return { blobs: paths.slice(start, end).map(pathname => ({ pathname, etag: files.get(pathname).etag, uploadedAt: files.get(pathname).uploadedAt })), cursor: String(end), hasMore: end < paths.length };
   },
   async del(path, options) {
     if (beforeDelete) await beforeDelete(path);
@@ -70,7 +70,8 @@ const hooks = registerHooks({
     return specifier === '@vercel/blob' ? { shortCircuit: true, url: stub } : nextResolve(specifier, context);
   },
 });
-const [{ default: auth }, { default: data }, { default: media }, { default: scan }] = await Promise.all([
+const [{ default: cadangan }, { default: auth }, { default: data }, { default: media }, { default: scan }] = await Promise.all([
+  import('../api/cadangan.js'),
   import('../api/auth.js'), import('../api/data.js'), import('../api/media.js'), import('../api/scan.js'),
 ]);
 hooks.deregister();
@@ -446,4 +447,59 @@ test('data, cadangan, dan media yang terlambat ditulis dibersihkan setelah akun 
     assert.deepEqual(await upload, { status: 401, body: { error: 'login' } });
     assert.ok([...files.keys()].every(p => !p.startsWith(prefix)));
   }
+});
+
+/* ---------- pulihkan cadangan ---------- */
+const isiCadangan = n => ({ akun: { cash: { nama: 'Cash' } }, tx: Object.fromEntries(Array.from({ length: n }, (_, i) => ['t' + i, { jml: i, tgl: '2026-12-0' + (i + 1) }])), cadangan: '2026-12-30' });
+const daftarCadangan = async token => (await request(cadangan, { token })).body.daftar;
+const pulihkan = (token, c, x = {}) => request(cadangan, { method: 'POST', token, body: { id: c.id, waktu: c.waktu, ...x } });
+
+test('daftar dan ringkasan cadangan hanya milik pengguna sendiri', async () => {
+  seed(backupPrefix + '3.json', isiCadangan(2)); seed('bukuuang/backup/pengguna2/4.json', isiCadangan(5)); seed(backupPrefix + 'asing.json', {});
+  assert.equal((await request(cadangan)).status, 401);
+  const token = await login(), daftar = await daftarCadangan(token);
+  assert.deepEqual(daftar.map(c => c.id), ['3']); assert.ok(daftar[0].waktu > 0);
+  const r = await request(cadangan, { token, query: { id: '3' } });
+  assert.equal(r.body.waktu, daftar[0].waktu); assert.equal(r.body.jumlah.tx, 2); assert.equal(r.body.jumlah.akun, 1); assert.equal(r.body.terakhir, '2026-12-02');
+  for (const id of ['4', '../pengguna2/4', '7', 'asing']) assert.ok([400, 404].includes((await request(cadangan, { token, query: { id } })).status), id);
+});
+test('pemulihan mengganti data, menyimpan keadaan sebelumnya, dan bisa dibalik', async () => {
+  const token = await login(), kini = { ...isiCadangan(1), hutang: { h: { jml: 5 } }, cadangan: new Date().toISOString().slice(0, 10) };
+  seed(backupPrefix + '3.json', isiCadangan(3)); seed(dataPath, kini);
+  const res = await pulihkan(token, (await daftarCadangan(token))[0]);
+  assert.equal(res.status, 200); assert.equal(Object.keys(res.body.tx).length, 3); assert.deepEqual(res.body.hutang, {});
+  assert.equal(Object.keys(stored(dataPath).tx).length, 3); assert.equal(stored(dataPath).cadangan, kini.cadangan);
+  const balik = (await daftarCadangan(token)).find(c => c.id === 'pulih');
+  assert.equal((await pulihkan(token, balik)).status, 200);
+  assert.deepEqual(stored(dataPath).hutang, kini.hutang); assert.equal(Object.keys(stored(dataPath).tx).length, 1);
+  assert.equal(Object.keys(stored(backupPrefix + 'pulih.json').tx).length, 3);
+});
+test('cadangan yang sudah berganti atau rusak ditolak tanpa mengubah data', async () => {
+  const token = await login(); seed(dataPath, isiCadangan(1)); seed(backupPrefix + '3.json', isiCadangan(3));
+  const [c] = await daftarCadangan(token), awal = files.get(dataPath).text;
+  assert.equal((await pulihkan(token, c, { waktu: c.waktu - 1 })).status, 409);
+  seed(backupPrefix + '3.json', { tx: 'rusak' }); const [d] = await daftarCadangan(token);
+  assert.equal((await pulihkan(token, d)).status, 422);
+  assert.equal(files.get(dataPath).text, awal);
+});
+test('kalau keadaan sekarang tidak bisa diamankan, pemulihan dibatalkan', async t => {
+  t.mock.method(console, 'error', () => {});
+  const token = await login(); seed(dataPath, isiCadangan(1)); seed(backupPrefix + '3.json', isiCadangan(3));
+  const [c] = await daftarCadangan(token), awal = files.get(dataPath).text;
+  failWrite = backupPrefix + 'pulih.json';
+  assert.equal((await pulihkan(token, c)).status, 503); assert.equal(files.get(dataPath).text, awal);
+});
+test('pembalikan yang gagal tidak menghilangkan cadangan sebelum pemulihan', async t => {
+  t.mock.method(console, 'error', () => {});
+  const token = await login(); seed(dataPath, isiCadangan(1)); seed(backupPrefix + 'pulih.json', isiCadangan(3));
+  const [c] = await daftarCadangan(token); failWrite = dataPath;
+  assert.equal((await pulihkan(token, c)).status, 503);
+  assert.equal(Object.keys(stored(backupPrefix + 'pulih.json').tx).length, 3);
+});
+test('hapus akun saat pemulihan berjalan tidak menyisakan data', async () => {
+  const token = await login(); seed(dataPath, isiCadangan(1)); seed(backupPrefix + '3.json', isiCadangan(3));
+  const [c] = await daftarCadangan(token); let sudah;
+  beforeWrite = async path => { if (path === dataPath && !sudah) { sudah = true; assert.equal((await hapus(token)).status, 200); } };
+  assert.equal((await pulihkan(token, c)).status, 401); beforeWrite = undefined;
+  assert.deepEqual([...files.keys()].filter(p => p.includes(username)), []);
 });

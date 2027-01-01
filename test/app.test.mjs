@@ -336,7 +336,7 @@ test('hasil login Google dipakai kalau sesi lama ternyata sudah berakhir', async
   assert.equal(t.$('lock').hidden, true); assert.equal(t.ls.getItem('bukuUang.token'), 't-ani');
 });
 test('app.js baru tetap berjalan dengan index.html lama', async () => {
-  const s = new Server({ akun: AKUN }), t = buka(s, { tanpa: ['gMasuk', 'gInfo', 'passBox', 'gKartu', 'gStatus', 'gBtn', 'hapusAkun', 'aman'] }); await tenang();
+  const s = new Server({ akun: AKUN }), t = buka(s, { tanpa: ['gMasuk', 'gInfo', 'passBox', 'gKartu', 'gStatus', 'gBtn', 'hapusAkun', 'aman', 'cadB'] }); await tenang();
   assert.match(t.$('total').textContent, /100\.000/);
 });
 
@@ -530,4 +530,31 @@ test('respons 410 saat masuk menunjukkan penghapusan yang dituntaskan server', a
   s.google = { ...googleHapus(), tiket: { username: 'budi' } }; s.terputus.add('budi');
   const u = buka(s, { masuk: '', search: '?google=masuk' }); await tenang();
   assert.equal(u.$('lockMsg').textContent, 'Akun ini sudah dihapus');
+});
+
+/* pulihkan cadangan */
+const berCadangan = () => { const s = new Server({ akun: AKUN, tx: { kini: { jenis: 'out', jml: 1000, tgl: '2027-01-01', dari: 'cash', ket: 'sekarang' } } });
+  s.cadangan = { 3: { waktu: Date.UTC(2026, 11, 30, 3), data: { akun: AKUN, tx: { l1: { jenis: 'out', jml: 1, tgl: '2026-12-30', dari: 'cash', ket: 'lama 1' }, l2: { jenis: 'out', jml: 1, tgl: '2026-12-30', dari: 'cash', ket: 'lama 2' } } } } }; return s; };
+test('memulihkan cadangan: pilih, bandingkan, lalu terapkan setelah antrean terkirim', async () => {
+  const s = berCadangan(), t = buka(s); await tenang();
+  s.online = false; t.catat(500, 'offline'); await tenang(); s.online = true;
+  await t.$('cadB').picu('click'); assert.match(t.$('dF').innerHTML, /data-cad="3"/);
+  await t.klik({ cad: '3' }); await tenang();
+  assert.match(t.$('dF').innerHTML, /Catatan/); assert.match(t.$('dF').innerHTML, />2</);
+  await t.isiDialog({}); await tenang();
+  assert.deepEqual(ket(s), ['lama 1', 'lama 2']); assert.match(t.$('riw').innerHTML + t.$('dayList').innerHTML, /lama 1/);
+  const urut = s.permintaan.filter(p => p.metode === 'POST').map(p => p.url); assert.deepEqual(urut.slice(-2), ['/api/data', '/api/cadangan']);
+  assert.deepEqual(s.permintaan.at(-1).body ?? s.permintaan.filter(p => p.url === '/api/cadangan').at(-1).body, { id: '3', waktu: s.cadangan[3].waktu });
+  assert.deepEqual(t.ls.kunci(OP), []); assert.equal(t.$('ov').classList.contains('show'), false);
+});
+test('pemulihan yang ditolak menampilkan pesan dan data tetap', async () => {
+  const s = berCadangan(), t = buka(s); await tenang(); s.hasilPulih = 409;
+  await t.$('cadB').picu('click'); await t.klik({ cad: '3' }); await tenang(); await t.isiDialog({}); await tenang();
+  assert.match(t.$('toastT').textContent, /sudah berganti/); assert.deepEqual(ket(s), ['sekarang']);
+  assert.equal(t.$('ov').classList.contains('show'), true);
+});
+test('tanpa cadangan atau saat offline, pengguna diberi tahu', async () => {
+  const s = new Server({ akun: AKUN }), t = buka(s); await tenang();
+  await t.$('cadB').picu('click'); assert.match(t.$('toastT').textContent, /Belum ada cadangan/);
+  s.online = false; await t.$('cadB').picu('click'); assert.match(t.$('toastT').textContent, /internet/);
 });

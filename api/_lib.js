@@ -58,7 +58,7 @@ export async function changeData(u, change, session) {
     const backup = cur && d.cadangan !== day ? `bukuuang/backup/${u}/${new Date().getUTCDay()}.json` : null;
     const previous = backup && await blobInfo(backup).catch(() => false);
     if (backup) d.cadangan = day;
-    change(d);
+    await change(d);
     let backupPut, dataPut;
     try {
       if (backup) {
@@ -85,6 +85,42 @@ export async function changeData(u, change, session) {
       lost = dataEtag;
       await new Promise(r => setTimeout(r, 60 + Math.random() * 200 * (i + 1)));
     }
+  }
+}
+
+/* ---------- restoring a backup ---------- */
+// Seven daily copies ("0".."6"), plus "pulih": the state just before the last restore, so a restore can be undone.
+const backupPrefix = u => `bukuuang/backup/${u}/`;
+export const BACKUP_ID = /^(?:[0-6]|pulih)$/;
+const when = blob => +new Date(blob.uploadedAt);
+export async function listBackups(u) {
+  const out = [];
+  for await (const page of blobPages(backupPrefix(u))) for (const b of page) {
+    const id = b.pathname.slice(backupPrefix(u).length, -5);
+    if (b.pathname.endsWith('.json') && BACKUP_ID.test(id)) out.push({ id, waktu: when(b) });
+  }
+  return out.sort((a, b) => b.waktu - a.waktu);
+}
+/** Returns { waktu, data }, or null when the backup is gone. */
+export async function readBackup(u, id) {
+  const path = backupPrefix(u) + id + '.json', cur = await readBlob(path), info = cur && await blobInfo(path);
+  return info && { waktu: when(info), data: cur.data };
+}
+export const validBackup = d => !!d && typeof d === 'object' && COLS.every(c => d[c] === undefined || (d[c] && typeof d[c] === 'object' && !Array.isArray(d[c])));
+export async function restoreBackup(session, id, data) {
+  const path = backupPrefix(session.u) + 'pulih.json';
+  let safety;
+  try {
+    return await changeData(session.u, async d => {
+      safety = await writeJson(path, d);
+      const old = withCols(data);
+      for (const c of COLS) d[c] = old[c];
+    }, session);
+  } catch (e) {
+    if (e === AUTH_DEAD) { if (safety) await discardWrite(path, safety); }
+    // The safety copy replaced the very backup being restored: put it back.
+    else if (safety && id === 'pulih') await writeJson(path, data, { etag: etagOf(safety) }).catch(console.error);
+    throw e;
   }
 }
 

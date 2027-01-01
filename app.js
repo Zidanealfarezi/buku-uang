@@ -25,6 +25,9 @@ const full=d=>{const o={...(d||{})};for(const c of COLS)o[c]={...(o[c]||{})};ret
 let S=full(),type='out',cat='Makan',showN=30,undo=null,amount=0,editId=null,foto=null,hariF='',album=[],baruUp=[];
 let per='bulan',cur=today().slice(0,7),filt='semua',hutV='aku';
 
+// index.html lama dari cache bisa bertemu app.js baru: elemen yang belum ada diganti elemen tersembunyi.
+for(const id of['gMasuk','gInfo','passBox','gKartu','gStatus','gBtn','hapusAkun','aman','cadB'])if(!$(id)){const w=document.createElement('div'),e=document.createElement('button');w.hidden=true;e.type='button';e.id=id;w.appendChild(e);w.isi=[e];document.body.appendChild(w)}
+
 /* ---------- simpan: antrean di HP, lalu server ---------- */
 let TOKEN='',ME=null;try{TOKEN=localStorage.getItem('bukuUang.token')||''}catch(e){}ME=ls.get('bukuUang.me',null);
 const sesiBaru=u=>({u,chain:Promise.resolve(),retry:0,bersih:0,sedangHapus:false});
@@ -497,7 +500,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
   else if(d.fil){filt=d.fil;hariF='';showN=30;renderRiw()}else if(b.id==='moreB'){showN+=30;renderRiw()}
   else if('hari'in d){hariF=d.hari;filt='semua';renderRiw();if(hariF)$('fil').scrollIntoView({block:'start',behavior:'smooth'})}else if(d.bln)setPer('bulan',d.bln);
   else if('batas'in d)formBatas(d.batas);else if(d.h){hutV=d.h;renderHut()}
-  else if(d.ak)formAkun(d.ak);else if(d.rut)formRutin(d.rut);
+  else if(d.ak)formAkun(d.ak);else if(d.rut)formRutin(d.rut);else if(d.cad)return formCadangan(d.cad);
   else if(d.tk){const isi=$('addOv').classList.contains('show');formKat(d.tk,n=>{if(isi)setType(type,n)})}
   else if(d.hk){const k=S.atur.kategori||{};put('atur','kategori',{...k,[d.hk]:k[d.hk].filter(x=>x!==d.k)});toast('Kategori dihapus',()=>put('atur','kategori',k))}});
 
@@ -623,10 +626,32 @@ $('xls').addEventListener('click',async()=>{const B=$('xls');B.disabled=true;B.t
   }catch(e){toast('Gagal menyiapkan Excel, cek internet')}
   B.disabled=false;B.textContent='Unduh Excel'});
 
+/* ---------- pulihkan cadangan ---------- */
+let daftarCad=[];
+const jamS=w=>{const d=new Date(w);return tglS(ymd(d))+' pukul '+String(d.getHours()).padStart(2,'0')+'.'+String(d.getMinutes()).padStart(2,'0')};
+const namaCad=c=>c.id==='pulih'?'Sebelum pemulihan terakhir':'Keadaan sebelum '+jamS(c.waktu);
+const gagalCad=e=>{if(e?.code!=='sesi'&&e?.code!=='login')toast(e?.pesan||'Butuh internet untuk memulihkan cadangan. Coba lagi')};
+$('cadB').addEventListener('click',async()=>{const s=sesi,b=$('cadB');if(!TOKEN||b.disabled)return;b.disabled=true;
+  try{daftarCad=(await api('/api/cadangan',{},25000,s)).daftar;
+    if(!daftarCad.length)return toast('Belum ada cadangan. Cadangan dibuat otomatis setiap hari kamu mencatat');
+    dlg('Pulihkan cadangan','<p class="hint">Pilih keadaan yang ingin dikembalikan. Kamu bisa membandingkan isinya dulu.</p>'
+      +daftarCad.map(c=>`<button type="button" class="ln lnb" data-cad="${esc(c.id)}"><span class="t"><b>${esc(namaCad(c))}</b>${c.id==='pulih'?`<small>${esc(jamS(c.waktu))}</small>`:''}</span></button>`).join(''),()=>{})}
+  catch(e){gagalCad(e)}finally{b.disabled=false}});
+async function formCadangan(id){const s=sesi,c=daftarCad.find(x=>x.id===id);if(!c)return;let r;
+  try{r=await api('/api/cadangan?id='+encodeURIComponent(id),{},25000,s)}catch(e){return gagalCad(e)}
+  const kolom=[['tx','Catatan'],['akun','Dompet'],['hutang','Hutang dan pinjaman'],['rutin','Rutin'],['paket','Paket COD']];
+  dlg(namaCad(c),`<div class="ln cad"><span class="t"><small>Isi</small></span><small>Cadangan</small><small>Sekarang</small></div>`
+    +kolom.map(([k,n])=>`<div class="ln cad"><span class="t">${n}</span><b>${n0(r.jumlah[k])}</b><span>${Object.keys(S[k]).length}</span></div>`).join('')
+    +`<p class="hint">${r.terakhir?'Catatan terakhir di cadangan: '+esc(tglS(r.terakhir))+'. ':''}Semua data sekarang akan diganti. Keadaan sekarang disimpan dulu sebagai "Sebelum pemulihan terakhir", jadi bisa dikembalikan. Foto yang sudah dihapus tidak ikut kembali.</p>`
+    +'<button class="save" id="cadGo">Pulihkan</button>',async()=>{const b=$('cadGo'),x=$('dX');b.disabled=x.disabled=true;b.textContent='Memulihkan…';
+      try{await s.chain;await kunciSinkron(s,async()=>{aktif(s);if(antre(s,true).length)await kirim(s,false);
+          merge(s,await api('/api/cadangan',{method:'POST',body:JSON.stringify({id,waktu:r.waktu})},60000,s))});
+        x.disabled=false;tutup();toast('Cadangan dipulihkan');flush()}
+      catch(e){if(s===sesi)gagalCad(e)}
+      finally{if(s===sesi){b.disabled=x.disabled=false;b.textContent='Pulihkan'}}})}
+
 /* ---------- mulai ---------- */
 {const h=new Date().getHours();$('greet').textContent=h<11?'Selamat pagi':h<15?'Selamat siang':h<18?'Selamat sore':'Selamat malam'}
-// index.html lama dari cache bisa bertemu app.js baru: elemen yang belum ada diganti elemen tersembunyi.
-for(const id of['gMasuk','gInfo','passBox','gKartu','gStatus','gBtn','hapusAkun','aman'])if(!$(id)){const w=document.createElement('div'),e=document.createElement('button');w.hidden=true;e.type='button';e.id=id;w.appendChild(e);w.isi=[e];document.body.appendChild(w)}
 let lmode='login',gAktif=false,gAksi='',gTunda=false,akunSandi=null;
 const GINFO='Google ini belum terhubung ke akun Cashlog. Pilih username untuk akun baru. Sudah punya akun? Masuk dengan password, lalu hubungkan Google di menu Dompet.';
 const GPESAN={gagal:'Login Google gagal. Coba lagi',batal:'Login Google dibatalkan',terhubung:'Google terhubung',dipakai:'Akun Google ini sudah dipakai akun Cashlog lain',sudah:'Akun ini sudah terhubung ke Google lain',beda:'Pilih akun Google yang terhubung ke akun Cashlog ini'};
