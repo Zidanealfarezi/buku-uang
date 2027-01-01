@@ -23,6 +23,8 @@ export class Server {
   google = { enabled: false };
   cadangan = {}; hasilPulih = 0;
   sandiHapus = 'rahasia123'; sandi = {}; pulih = {}; versi = {}; hasilHapus = []; terputus = new Set();
+  kunciIngat = 'BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U';
+  ingat = {}; hasilContoh = 0; hasilPasang = 0;
   #nKode = 0; #nRef = 0;
   tahan = null; // fungsi async opsional: menahan jawaban
   async fetch(url, o = {}) {
@@ -141,6 +143,29 @@ export class Server {
       if (this.hasilPulih) return j(this.hasilPulih, { error: 'Cadangan ini sudah berganti. Pilih lagi' });
       this.data[u] = isi(c[id].data); return j(200, salin(this.data[u]));
     }
+    if (url === '/api/ingat') {
+      if (metode === 'GET') return j(200, { kunci: this.kunciIngat });
+      if (body?.mode === 'pasang') {
+        if (this.hasilPasang) return j(this.hasilPasang, { error: 'Gagal menyimpan pengingat' });
+        const s = body.sub;
+        if (!s?.endpoint || !s?.keys?.p256dh || !s?.keys?.auth) return j(400, { error: 'Langganan tidak valid' });
+        (this.ingat[u] ??= {})[s.endpoint] = { sub: salin(s), zona: body.zona || 'Asia/Jakarta', auth, v: this.versi[u] || 0 };
+        return j(200, { ok: true });
+      }
+      if (body?.mode === 'lepas') {
+        if (!body.endpoint) return j(400, { error: 'Endpoint wajib diisi' });
+        delete this.ingat[u]?.[body.endpoint];
+        return j(200, { ok: true });
+      }
+      if (body?.mode === 'contoh') {
+        if (!body.endpoint) return j(400, { error: 'Endpoint wajib diisi' });
+        if (this.hasilContoh === 429) return j(429, { error: 'Terlalu sering mengirim contoh. Tunggu sebentar' });
+        if (this.hasilContoh) return j(this.hasilContoh, { error: 'Gagal mengirim contoh' });
+        if (!this.ingat[u]?.[body.endpoint]) return j(404, { error: 'Langganan tidak ditemukan' });
+        return j(200, { ok: true });
+      }
+      return j(400, { error: 'mode' });
+    }
     if (url === '/api/scan') return j(200, { enabled: false });
     if (url.startsWith('/api/media')) { if (metode === 'DELETE') this.hapus.push(decodeURIComponent(url.split('id=')[1])); return j(200, { id: 'foto-baru' }); }
     if (metode === 'GET') return j(200, salin(this.data[u]));
@@ -164,11 +189,12 @@ export class Server {
     const status = this.hasilHapus.shift();
     if (status === 503) { this.terputus.add(u); return j(status, { error: 'Gagal menghapus akun sepenuhnya. Coba lagi sebentar' }); }
     if (status === 429) return j(status, { error: 'Terlalu banyak percobaan. Coba lagi nanti' });
-    delete this.data[u]; delete this.sandi[u]; delete this.pulih[u]; delete this.versi[u]; this.terputus.delete(u);
+    delete this.data[u]; delete this.sandi[u]; delete this.pulih[u]; delete this.versi[u]; delete this.ingat[u]; this.terputus.delete(u);
     for (const [t, akun] of this.token) if (akun === u) this.token.delete(t);
     return selesai === 410 ? j(410, { error: 'Akun ini sudah dihapus' }) : j(200, { ok: true });
   }
   kirim() { return this.permintaan.filter(p => p.url === '/api/data' && p.metode === 'POST'); }
+  ingatReq() { return this.permintaan.filter(p => p.url === '/api/ingat'); }
 }
 export const isi = d => ({ ...Object.fromEntries(COLS.map(c => [c, {}])), ...salin(d) });
 
@@ -181,7 +207,7 @@ class Elemen {
   setAttribute() {} removeAttribute() {} focus() {} scrollIntoView() {} appendChild(e) { this.pasang?.(e); } remove() {}
 }
 
-export function buka(server, { ls = new Penyimpanan(), masuk = 'budi', jam, kunci = true, konfirmasi = () => true, search = '', tanpa = [], tambahan = {} } = {}) {
+export function buka(server, { ls = new Penyimpanan(), masuk = 'budi', jam, kunci = true, konfirmasi = () => true, search = '', tanpa = [], tambahan = {}, nav: navEkstra = {} } = {}) {
   if (masuk && !ls.getItem('bukuUang.token')) { ls.setItem('bukuUang.token', 't-' + masuk); ls.setItem('bukuUang.me', JSON.stringify({ username: masuk, name: masuk })); ls.setItem('bukuUang.baru', String(Date.now())); }
   const el = {}, $ = id => el[id] ??= new Elemen(id), dok = new Elemen(), jendela = new Elemen(), waktu = [];
   Object.assign(dok, { getElementById: id => tanpa.includes(id) && !el[id] ? null : $(id), querySelectorAll: () => [], createElement: () => new Elemen(), body: new Elemen(), head: new Elemen(), visibilityState: 'visible' });
@@ -192,7 +218,7 @@ export function buka(server, { ls = new Penyimpanan(), masuk = 'budi', jam, kunc
   const pindah = [], loc = { search, assign: u => pindah.push(u) };
   const riwayat = [], hist = { replaceState: (_s, _t, u) => { riwayat.push(u); loc.search = String(u).includes('?') ? '?' + String(u).split('?')[1] : ''; } };
   const salinan = [];
-  const nav = { clipboard: { writeText: async t => { salinan.push(String(t)); } }, ...(kunci ? { locks: server.locks ??= locks() } : {}) };
+  const nav = { clipboard: { writeText: async t => { salinan.push(String(t)); } }, ...(kunci ? { locks: server.locks ??= locks() } : {}), ...navEkstra };
   const g = { document: dok, localStorage: ls, Date: D, console, AbortSignal, URLSearchParams, URL, crypto: globalThis.crypto,
     navigator: nav, location: loc, history: hist, scrollTo() {}, confirm: konfirmasi, IntersectionObserver: Kosong, MutationObserver: Kosong,
     FormData: class { *[Symbol.iterator]() { yield* Object.entries(nilai); } },

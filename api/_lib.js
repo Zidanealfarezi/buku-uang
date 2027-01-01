@@ -1,5 +1,5 @@
 import { get, put, del, list, head, BlobNotFoundError, BlobPreconditionFailedError } from '@vercel/blob';
-import { scryptSync, randomBytes, timingSafeEqual, createHmac, createHash } from 'node:crypto';
+import { scryptSync, randomBytes, timingSafeEqual, createHmac, createHash, createECDH } from 'node:crypto';
 
 export const COLS = ['akun', 'tx', 'hutang', 'rutin', 'atur', 'paket'];
 const EMPTY = Object.fromEntries(COLS.map(c => [c, {}]));
@@ -405,6 +405,59 @@ export const unlinkGoogle = session => changeUser(session.u, session.account, d 
   return rest;
 });
 
+/* ---------- push reminders, one file per device ---------- */
+const PUSH = 'bukuuang/push/', MAX_PUSH = 10;
+const pushName = endpoint => createHash('sha256').update(endpoint).digest('hex').slice(0, 40) + '.json';
+const pushPath = (u, endpoint) => PUSH + u + '/' + pushName(endpoint);
+// Only known push services: the server sends requests to this address.
+const PUSH_HOST = /^(?:fcm\.googleapis\.com|android\.googleapis\.com|jmt17\.google\.com|(?:[a-z0-9-]+\.)*push\.services\.mozilla\.com|(?:[a-z0-9-]+\.)*push\.apple\.com|(?:[a-z0-9-]+\.)*notify\.windows\.com)$/;
+export function pushEndpoint(x) {
+  if (typeof x !== 'string' || x.length > 1000) return false;
+  try { const a = new URL(x); return a.protocol === 'https:' && !a.port && !a.username && !a.password && PUSH_HOST.test(a.hostname); } catch { return false; }
+}
+/** The VAPID pair is derived from the session key, so there is no extra secret to install. */
+export function pushKeys() {
+  const ecdh = createECDH('prime256v1'), secret = createHmac('sha256', KEY()).update('cashlog-vapid').digest();
+  ecdh.setPrivateKey(secret);
+  return { publicKey: ecdh.getPublicKey('base64url'), privateKey: secret.toString('base64url') };
+}
+/** Stores a device together with its session, so a logout or a new password ends its reminders too. */
+export async function savePush(session, push) {
+  const { u, sid, account, v = 0, exp } = session, path = pushPath(u, push.endpoint);
+  let written;
+  for (let i = 0; !written; i++) {
+    const old = await readBlob(path);
+    const same = old?.data.account === account && old.data.kirim ? { kirim: old.data.kirim } : {};
+    try { written = await writeJson(path, { ...push, sid, account, v, exp, ...same }, old ? { etag: old.etag } : { overwrite: false }); }
+    catch (e) { if (i >= 3) throw e; await new Promise(r => setTimeout(r, 50 + Math.random() * 100 * (i + 1))); }
+  }
+  // The account or session may have ended meanwhile. Then this write must not stay behind.
+  if (!isLive(await getUser(u), session)) { await discardWrite(path, written); throw AUTH_DEAD; }
+  const all = [];
+  for await (const page of blobPages(PUSH + u + '/')) all.push(...page);
+  const old = all.filter(b => b.pathname !== path).sort((a, b) => when(b) - when(a)).slice(MAX_PUSH - 1);
+  await Promise.all(old.map(b => deleteVersion(b.pathname, etagOf(b)).catch(console.error)));
+}
+export const readPush = (u, endpoint, path = pushPath(u, endpoint)) => readBlob(path);
+export async function dropPush(u, endpoint, etag) {
+  const path = pushPath(u, endpoint), info = etag ? { etag } : await blobInfo(path);
+  if (info) await deleteVersion(path, etagOf(info));
+}
+/** Returns the new ETag, or null when another run or device update came first. */
+export async function claimPush(u, { data, etag }, day) {
+  try { return etagOf(await writeJson(pushPath(u, data.endpoint), { ...data, kirim: day }, { etag })); }
+  catch (e) { if (e instanceof BlobPreconditionFailedError) return null; throw e; }
+}
+/** username -> its stored devices */
+export async function allPushes() {
+  const out = new Map();
+  for await (const page of blobPages(PUSH)) for (const { pathname } of page) {
+    const [u, name] = pathname.slice(PUSH.length).split('/');
+    if (name && USERNAME.test(u)) out.set(u, [...(out.get(u) || []), { path: pathname }]);
+  }
+  return out;
+}
+
 /* ---------- permanent account deletion ---------- */
 async function* blobPages(prefix) {
   let cursor;
@@ -428,7 +481,7 @@ async function purgeDeletingAccount(u, tombstone) {
     if (!(await current())) return;
     if (main && !(await deleteVersion(dataPath(u), etagOf(main))) && await blobInfo(dataPath(u))) continue;
     const artifacts = [];
-    for (const kind of ['backup', 'media']) {
+    for (const kind of ['backup', 'media', 'push']) {
       for await (const page of blobPages('bukuuang/' + kind + '/' + u + '/')) artifacts.push(...page);
     }
     if (!(await current())) return;

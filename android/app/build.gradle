@@ -7,8 +7,8 @@ android {
         applicationId 'app.vercel.buku_uang_six.twa' // sama dengan .well-known/assetlinks.json
         minSdk 23
         targetSdk 35
-        versionCode 1 // naikkan di setiap rilis APK
-        versionName '1.0'
+        versionCode 2 // naikkan di setiap rilis APK
+        versionName '1.1'
     }
     signingConfigs {
         rilis {

@@ -5,6 +5,7 @@ Pencatat uang pribadi berbentuk web app, dioptimalkan untuk iPhone, di-hosting d
 ## Fitur
 - Catat uang keluar, masuk, dan pindah saldo; semua catatan bisa diubah, dihapus, dan dibatalkan
 - Catat cepat lewat satu kalimat di form catat ("nasi padang 15rb dana kemarin", "topup dana 50rb dari bca"); dibaca di HP, kategori ditebak dari catatan sebelumnya
+- Pengingat jatuh tempo lewat notifikasi: sekali sehari sekitar jam 7 pagi WIB, hanya menyebut jumlah tagihan
 - Kunci aplikasi per perangkat dengan PIN 6 angka, ditambah sidik jari atau Face ID kalau didukung (data di HP tidak dienkripsi)
 - Bagi tagihan dari catatan pengeluaran: bagian teman menjadi piutang, laporan hanya menghitung bagian sendiri, dan tagihannya bisa disalin untuk dikirim
 - Foto struk atau layar Shopee langsung tersimpan (beberapa foto sekaligus): jumlah, tanggal, akun, nomor pesanan, dan resi terbaca di HP dengan Tesseract.js; `ANTHROPIC_API_KEY` opsional untuk hasil lebih akurat
@@ -38,6 +39,7 @@ Pencatat uang pribadi berbentuk web app, dioptimalkan untuk iPhone, di-hosting d
 | `INITIAL_DATA` | tidak | JSON data awal untuk akun pertama yang didaftarkan |
 | `ALLOW_SIGNUP` | tidak | isi `0` untuk menutup pendaftaran akun baru |
 | `SESSION_SECRET` | tidak | kunci tanda tangan sesi (default diturunkan dari token Blob) |
+| `CRON_SECRET` | untuk pengingat | penjaga jadwal harian `/api/ingat`, minimal 16 karakter acak. Tanpa ini pengingat harian tidak terkirim |
 | `DEEPSEEK_API_KEY` | tidak | baca foto dengan DeepSeek langsung (saldo dari platform.deepseek.com) |
 | `GEMINI_API_KEY` | tidak | baca foto dengan Gemini, gratis dari aistudio.google.com |
 | `AI_GATEWAY` | tidak | isi `1` untuk memakai Vercel AI Gateway (butuh kartu di Vercel) |
@@ -81,4 +83,4 @@ Masuk menghasilkan sesi 60 hari yang dapat diperpanjang lewat `GET /api/auth`. `
 Folder `android/` membungkus situs ini sebagai Trusted Web Activity: isinya selalu mengikuti situs, jadi APK hanya perlu dibuat ulang kalau ikon, nama, atau alamatnya berubah. GitHub Actions **APK Android** merakitnya dengan secret `KUNCI_P12` (base64) dan `KUNCI_PASSWORD`. Naikkan `versionCode` di setiap rilis. `.well-known/assetlinks.json` harus tayang di situs utama supaya bilah alamat tersembunyi.
 
 ## Uji
-`node --test test/struk.test.mjs test/api.test.mjs test/app.test.mjs test/google.test.mjs test/android.test.mjs test/sw.test.mjs test/sandi.test.mjs test/app-sandi.test.mjs test/banding.test.mjs test/target.test.mjs test/cepat.test.mjs test/bagi.test.mjs test/kunci.test.mjs`
+`node --test test/struk.test.mjs test/api.test.mjs test/app.test.mjs test/google.test.mjs test/android.test.mjs test/sw.test.mjs test/sandi.test.mjs test/app-sandi.test.mjs test/banding.test.mjs test/target.test.mjs test/cepat.test.mjs test/bagi.test.mjs test/kunci.test.mjs test/ingat.test.mjs test/app-ingat.test.mjs`

@@ -2,8 +2,11 @@
   "name": "buku-uang",
   "private": true,
   "type": "module",
-  "engines": { "node": "22.x" },
+  "engines": {
+    "node": "22.x"
+  },
   "dependencies": {
-    "@vercel/blob": "^3.0.1"
+    "@vercel/blob": "^3.0.1",
+    "web-push": "^4.0.0"
   }
 }

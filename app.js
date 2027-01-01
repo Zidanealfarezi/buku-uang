@@ -26,7 +26,7 @@ let S=full(),type='out',cat='Makan',showN=30,undo=null,amount=0,editId=null,foto
 let per='bulan',cur=today().slice(0,7),filt='semua',hutV='aku';
 
 // index.html lama dari cache bisa bertemu app.js baru: elemen yang belum ada diganti elemen tersembunyi.
-for(const id of['gMasuk','gInfo','passBox','gKartu','gStatus','gBtn','kKartu','kStatus','gantiPw','buatKode','kodeBox','lKode','lupaBtn','hapusAkun','aman','cadB','tgtList','tgtHome','addTgt','cepat','cepatBox','bagiB','pKartu','pStatus','pinB','bioB','pinX'])if(!$(id)){const w=document.createElement('div'),e=document.createElement('button');w.hidden=true;e.type='button';e.id=id;w.appendChild(e);w.isi=[e];document.body.appendChild(w)}
+for(const id of['gMasuk','gInfo','passBox','gKartu','gStatus','gBtn','kKartu','kStatus','gantiPw','buatKode','kodeBox','lKode','lupaBtn','hapusAkun','aman','cadB','tgtList','tgtHome','addTgt','cepat','cepatBox','bagiB','pKartu','pStatus','pinB','bioB','pinX','iKartu','iStatus','ingatB','ingatUji'])if(!$(id)){const w=document.createElement('div'),e=document.createElement('button');w.hidden=true;e.type='button';e.id=id;w.appendChild(e);w.isi=[e];document.body.appendChild(w)}
 
 /* ---------- simpan: antrean di HP, lalu server ---------- */
 let TOKEN='',ME=null;try{TOKEN=localStorage.getItem('bukuUang.token')||''}catch(e){}ME=ls.get('bukuUang.me',null);
@@ -882,7 +882,7 @@ function formGantiPw(){const s=sesi;
       try{const jalan=s.chain.then(()=>kunciSinkron(s,async()=>{aktif(s);if(s.sedangHapus)throw{code:'jeda'};
           const r=await api('/api/auth',{method:'POST',body:JSON.stringify({mode:'ganti',password:pw,baru})},25000,s);
           aktif(s);if(!r.token)throw{pesan:'Gagal mengganti password'};simpanToken(s,r.token)}));
-        s.chain=jalan.catch(()=>{});await jalan;x.disabled=false;tutup();toast('Password diganti');flush()}
+        s.chain=jalan.catch(()=>{});await jalan;x.disabled=false;tutup();toast('Password diganti');flush();sinkronIngat()}
       catch(e){if(s===sesi&&e?.code!=='sesi'&&e?.code!=='login'&&e?.code!=='jeda')
         toast(e?.pesan||(e?.code==='ulang'?'Sesi baru saja diperbarui. Coba lagi':e?.code?'Gagal mengganti password. Coba lagi':'Butuh internet untuk mengganti password. Coba lagi'))}
       finally{if(s===sesi){b.disabled=x.disabled=false;b.textContent='Simpan password'}}})()})}
@@ -1001,17 +1001,123 @@ $('bioB').addEventListener('click',async()=>{const s=sesi,c=bacaPin(s.u),b=$('bi
   catch(e){if(s===sesi)toast('Sidik jari atau Face ID belum aktif. PIN tetap dipakai')}
   finally{b.disabled=false;renderPin()}});
 globalThis.PublicKeyCredential?.isUserVerifyingPlatformAuthenticatorAvailable?.().then(x=>{bioAda=!!x&&!!navigator.credentials;renderPin()}).catch(()=>{});
+/* ---------- pengingat jatuh tempo ---------- */
+const kunciIngat=u=>'bukuUang.ingat.'+u,ingatAktif=u=>!!(u&&ls.get(kunciIngat(u),false));
+const ios=()=>{const ua=navigator.userAgent||'';return/iPad|iPhone|iPod/.test(ua)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1};
+const dipasang=()=>!!(navigator.standalone||globalThis.matchMedia?.('(display-mode: standalone)')?.matches);
+const bisaPush=()=>!!(navigator.serviceWorker&&globalThis.PushManager&&globalThis.Notification);
+const swAda=()=>navigator.serviceWorker.getRegistration?navigator.serviceWorker.getRegistration():navigator.serviceWorker.ready;
+// ready tidak pernah selesai kalau service worker gagal terpasang, jadi diberi batas waktu.
+const swSiap=()=>Promise.race([navigator.serviceWorker.ready,new Promise((_,x)=>setTimeout(()=>x({pesan:'Pengingat belum siap. Muat ulang aplikasi, lalu coba lagi'}),10000))]);
+const B64U='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+function dariB64u(s){const t=String(s||'').replace(/=+$/,''),o=[];if(!t)throw new Error('kunci');
+  let b=0,n=0;for(const c of t){const v=B64U.indexOf(c);if(v<0)throw new Error('kunci');b=(b<<6)|v;n+=6;if(n>=8){n-=8;o.push((b>>n)&255);b&=(1<<n)-1}}
+  return new Uint8Array(o)}
+function samaKunci(a,b){if(!a||!b)return false;
+  const x=ArrayBuffer.isView(a)?new Uint8Array(a.buffer,a.byteOffset,a.byteLength):new Uint8Array(a);
+  if(x.length!==b.length)return false;for(let i=0;i<x.length;i++)if(x[i]!==b[i])return false;return true}
+function dataSub(sub){const j=sub?.toJSON?sub.toJSON():sub;return j?.endpoint&&j?.keys?.p256dh&&j?.keys?.auth?{endpoint:j.endpoint,keys:{p256dh:j.keys.p256dh,auth:j.keys.auth}}:null}
+function zonaKini(){try{return Intl.DateTimeFormat().resolvedOptions().timeZone||'Asia/Jakarta'}catch(e){return'Asia/Jakarta'}}
+let ingatQ=Promise.resolve(),ingatSibuk=null,mauHut=false;
+// Semua operasi langganan dijalankan berurutan supaya keluar, masuk, dan pasang tidak saling menimpa.
+function antreIngat(fn){const p=ingatQ.then(fn,fn);ingatQ=p.catch(()=>{});return p}
+function cekBukaHut(){const p=new URLSearchParams(location.search);if(p.get('buka')!=='hut')return;mauHut=true;p.delete('buka');const s=p.toString();history.replaceState(null,'',s?'/?'+s:'/')}
+function bukaHut(){if(!TOKEN){mauHut=true;return}if(sesi.sedangHapus)return;mauHut=false;hutV='aku';renderHut();go('hut')}
+cekBukaHut();
+if(navigator.serviceWorker?.addEventListener)navigator.serviceWorker.addEventListener('message',e=>{if(e.data?.buka==='hut')bukaHut()});
+function renderIngat(){
+  if(!TOKEN||!sesi.u){$('iKartu').hidden=true;$('ingatB').disabled=$('ingatUji').disabled=false;return}
+  if(ios()&&!dipasang()){$('iKartu').hidden=false;$('iStatus').textContent='Pasang Cashlog ke Layar Utama lewat Safari (Bagikan → Tambah ke Layar Utama) untuk menyalakan pengingat.';$('ingatB').hidden=$('ingatUji').hidden=true;return}
+  if(!bisaPush()){$('iKartu').hidden=true;return}
+  $('iKartu').hidden=false;
+  const izin=Notification.permission,aktif=ingatAktif(sesi.u),sibuk=ingatSibuk===sesi;
+  if(izin==='denied'){
+    $('iStatus').textContent='Izin notifikasi diblokir. Aktifkan izin notifikasi untuk Cashlog di setelan browser atau HP.';
+    $('ingatB').hidden=false;$('ingatB').textContent=aktif?'Matikan pengingat':'Aktifkan pengingat';$('ingatB').disabled=sibuk||!aktif;$('ingatUji').hidden=true;return}
+  const nyala=aktif&&izin==='granted';
+  $('iStatus').textContent=nyala?'Aktif di perangkat ini. Mengingatkan tagihan yang mendekati atau lewat jatuh tempo tanpa menampilkan nama atau jumlahnya.':'Ingatkan tagihan yang mendekati atau lewat jatuh tempo di perangkat ini.';
+  $('ingatB').hidden=false;$('ingatB').textContent=nyala?'Matikan pengingat':'Aktifkan pengingat';$('ingatB').disabled=sibuk;
+  $('ingatUji').hidden=!nyala;$('ingatUji').disabled=sibuk}
+async function kirimPasang(s,baru){
+  const r=await api('/api/ingat',{},25000,s);if(s!==sesi)return false;
+  const kunci=r?.kunci;if(!kunci)throw{pesan:'Pengingat belum siap di server'};
+  const key=dariB64u(kunci);
+  const reg=await swSiap();if(s!==sesi)return false;
+  let sub=await reg.pushManager.getSubscription();if(s!==sesi)return false;
+  const kunciLama=sub?.options?.applicationServerKey;
+  if(sub&&(baru||(kunciLama&&!samaKunci(kunciLama,key)))){
+    await sub.unsubscribe().catch(()=>{});if(s!==sesi)return false;sub=null}
+  let buat=false;
+  if(!sub){
+    sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});buat=true;
+    if(s!==sesi){await sub.unsubscribe().catch(()=>{});return false}}
+  const data=dataSub(sub);
+  if(!data){if(buat)await sub.unsubscribe().catch(()=>{});throw{pesan:'Gagal menyiapkan pengingat di perangkat ini'}}
+  try{await api('/api/ingat',{method:'POST',body:JSON.stringify({mode:'pasang',sub:data,zona:zonaKini()})},25000,s)}
+  catch(e){if(buat&&baru&&s===sesi)await sub.unsubscribe().catch(()=>{});throw e}
+  return s===sesi}
+async function matikanIngat(s){
+  const reg=await swAda();if(s!==sesi)return;
+  const sub=reg?await reg.pushManager.getSubscription().catch(()=>null):null;if(s!==sesi)return;
+  if(sub?.endpoint){
+    try{await api('/api/ingat',{method:'POST',body:JSON.stringify({mode:'lepas',endpoint:sub.endpoint})},25000,s)}
+    catch(e){if(e?.code==='sesi'||e?.code==='login')return}
+    if(s!==sesi)return;
+    await sub.unsubscribe().catch(()=>{});if(s!==sesi)return}
+  ls.del(kunciIngat(s.u));renderIngat();toast('Pengingat dimatikan')}
+function sinkronIngat(){
+  const s=sesi;if(!TOKEN||!s.u||s.sedangHapus||!bisaPush()||!ingatAktif(s.u)||Notification.permission!=='granted')return Promise.resolve();
+  return antreIngat(async()=>{
+    if(s!==sesi||s.sedangHapus||!TOKEN||!ingatAktif(s.u)||Notification.permission!=='granted')return;
+    try{await kirimPasang(s,false)}catch(e){}
+    if(s===sesi)renderIngat()})}
+function ingatKeluar(lepas){renderIngat();if(!lepas||!bisaPush())return;
+  antreIngat(async()=>{try{const reg=await swAda(),sub=reg?await reg.pushManager.getSubscription():null;if(sub)await sub.unsubscribe()}catch(e){}})}
+$('ingatB').addEventListener('click',async()=>{
+  const s=sesi;if(!TOKEN||!s.u||s.sedangHapus||!bisaPush()||ingatSibuk===s)return;
+  const izin0=Notification.permission,aktif=ingatAktif(s.u);
+  if(aktif&&(izin0==='granted'||izin0==='denied')){
+    ingatSibuk=s;renderIngat();
+    await antreIngat(async()=>{try{if(s===sesi&&!s.sedangHapus)await matikanIngat(s)}finally{if(ingatSibuk===s){ingatSibuk=null;renderIngat()}}});return}
+  if(izin0==='denied'){renderIngat();toast('Izin notifikasi diblokir. Aktifkan di setelan browser atau HP');return}
+  ingatSibuk=s;renderIngat();
+  // Safari mengharuskan requestPermission dipanggil langsung di dalam klik, sebelum await jaringan.
+  let izin=izin0;
+  if(izin==='default'){try{izin=await Notification.requestPermission()}catch(e){izin='denied'}if(s!==sesi)return}
+  if(izin!=='granted'){if(ingatSibuk===s)ingatSibuk=null;renderIngat();toast(izin==='denied'?'Izin notifikasi diblokir. Aktifkan di setelan browser atau HP':'Izin notifikasi belum diberikan');return}
+  await antreIngat(async()=>{
+    try{if(s!==sesi||s.sedangHapus)return;
+      if(await kirimPasang(s,true)){if(ls.set(kunciIngat(s.u),true))toast('Pengingat aktif');else toast('Penyimpanan HP penuh. Pengingat belum tersimpan')}}
+    catch(e){if(s!==sesi||e?.code==='sesi'||e?.code==='login')return;toast(e?.pesan||'Gagal mengaktifkan pengingat. Cek internet, lalu coba lagi')}
+    finally{if(ingatSibuk===s){ingatSibuk=null;renderIngat()}}})});
+$('ingatUji').addEventListener('click',()=>{
+  const s=sesi;if(!TOKEN||!s.u||s.sedangHapus||!bisaPush()||ingatSibuk===s||!ingatAktif(s.u))return;
+  ingatSibuk=s;renderIngat();
+  antreIngat(async()=>{
+    try{if(s!==sesi||s.sedangHapus)return;
+      const reg=await swAda();if(s!==sesi)return;
+      const sub=reg?await reg.pushManager.getSubscription().catch(()=>null):null;if(s!==sesi)return;
+      if(!sub?.endpoint){toast('Pengingat perlu dinyalakan ulang. Matikan lalu aktifkan lagi');return}
+      await api('/api/ingat',{method:'POST',body:JSON.stringify({mode:'contoh',endpoint:sub.endpoint})},25000,s);if(s!==sesi)return;
+      toast('Contoh pengingat dikirim')}
+    catch(e){if(s!==sesi||e?.code==='sesi'||e?.code==='login')return;
+      if(e?.code===404)toast('Pengingat perlu dinyalakan ulang. Matikan lalu aktifkan lagi');
+      else if(e?.code===429)toast(e.pesan||'Tunggu sebentar sebelum mengirim contoh lagi');
+      else toast(e?.pesan||'Gagal mengirim contoh. Cek internet, lalu coba lagi')}
+    finally{if(ingatSibuk===s){ingatSibuk=null;renderIngat()}}})});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&TOKEN)renderIngat()});
 // Antrean yang belum terkirim sengaja tidak dihapus: dikirim setelah pemiliknya masuk lagi.
 // Tab lain mungkin sudah masuk dengan sesi baru; sesi itu tidak ikut dihapus.
 function signOut(msg,keluar){let simpan='';try{simpan=localStorage.getItem('bukuUang.token')||''}catch(e){}
-  if(keluar?ls.get('bukuUang.me')?.username===sesi.u:simpan===TOKEN){ls.del('bukuUang.token');ls.del('bukuUang.me');ls.del(cache(sesi))}
+  const akhir=keluar?ls.get('bukuUang.me')?.username===sesi.u:simpan===TOKEN;
+  if(akhir){ls.del('bukuUang.token');ls.del('bukuUang.me');ls.del(cache(sesi))}
   clearTimeout(sesi.retry);clearTimeout(sesi.bersih);TOKEN='';ME=null;sesi=sesiBaru();akunSandi=null;S=full();
-  kosongkanFoto();closeAdd();tutup();$('dX').disabled=false;$('dF').innerHTML='';setKartuGoogle(null);setKartuKeamanan(null);lepasKunci();renderPin();render();setMode('login');lock(msg);if(gTunda&&!keluar){gTunda=false;selesaiGoogle()}}
+  kosongkanFoto();closeAdd();tutup();$('dX').disabled=false;$('dF').innerHTML='';setKartuGoogle(null);setKartuKeamanan(null);lepasKunci();renderPin();ingatKeluar(akhir);render();setMode('login');lock(msg);if(gTunda&&!keluar){gTunda=false;selesaiGoogle()}}
 function bersihkanLokalAkun(u,penyimpanan=true){const s={u},p=pref(s),f=prefFoto(s),milik=k=>k?.startsWith(p)||k?.startsWith(f);
   for(const k of mem.keys())if(milik(k))mem.delete(k);
   for(const k of sudah)if(milik(k))sudah.delete(k);
   if(!penyimpanan)return;
-  const kunci=new Set([lama(s),cache(s),kunciPin(u),'bukuUang.akunId.'+u,...pilihanDompet.map(j=>prefDompet(j,u))]);
+  const kunci=new Set([lama(s),cache(s),kunciPin(u),'bukuUang.ingat.'+u,'bukuUang.akunId.'+u,...pilihanDompet.map(j=>prefDompet(j,u))]);
   try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(milik(k))kunci.add(k)}}catch(e){}
   if(ls.get('bukuUang.me')?.username===u)for(const k of[LK,...pilihanDompet.map(kunciDompet),'bukuUang.token','bukuUang.me','bukuUang.baru'])kunci.add(k);
   for(const k of kunci)ls.del(k)}
@@ -1061,20 +1167,21 @@ $('hapusAkun').addEventListener('click',async()=>{const s=sesi,b=$('hapusAkun');
 const qs=new URLSearchParams(location.search),mauCatat=qs.has('catat'),gHasil=qs.get('google');
 if(gHasil!==null)history.replaceState(null,'','/');
 async function masuk(awal){$('lock').hidden=true;$('lPass').value=$('lPass2').value=$('lKode').value='';sesi=sesiBaru(ME.username);
-  if(awal)kunciAplikasi();renderPin();
+  if(awal)kunciAplikasi();renderPin();renderIngat();
   pindahDompet(ME.username);
   // Salinan dari versi lama tidak bernama pemilik, jadi hanya dipakai kalau sesinya memang masih yang sama.
   let d=ls.get(cache(sesi));if(!d&&awal&&(d=ls.get(LK))&&!ls.set(cache(sesi),d));else ls.del(LK);
   tampilAntre(sesi,d);showMe();
   if(awal&&gHasil==='hapus'){akunSandi=false;gAktif=true;go('akun');konfirmasiHapus('hapus',lanjutMasuk);return}
+  if(mauHut)bukaHut();
   await lanjutMasuk()}
 async function lanjutMasuk(){const s=sesi;
   if(mauCatat&&akunSorted().length&&!$('addOv').classList.contains('show'))openAdd();
   await pull();if(TOKEN)gTunda=false;scanCheck();
   if(mauCatat&&TOKEN&&!$('addOv').classList.contains('show')&&!masuk.sudah)openAdd();masuk.sudah=1;
   if(TOKEN&&Date.now()-ls.get('bukuUang.baru',0)>7*864e5){const awal=TOKEN;
-    api('/api/auth',{},25000,s).then(r=>{if(r.token&&s===sesi&&!s.sedangHapus&&TOKEN===awal&&!tokenBaru(s,awal))simpanToken(s,r.token)}).catch(()=>{})}
-  if(TOKEN)muatGoogle()}
+    api('/api/auth',{},25000,s).then(r=>{if(r.token&&s===sesi&&!s.sedangHapus&&TOKEN===awal&&!tokenBaru(s,awal)){simpanToken(s,r.token);sinkronIngat()}}).catch(()=>{})}
+  if(TOKEN){muatGoogle();sinkronIngat()}}
 async function terimaMasuk(j,baru){
   pindahDompet(ls.get('bukuUang.me')?.username);
   TOKEN=j.token;ME={username:j.username,name:j.name||j.username};ls.set('bukuUang.me',ME);try{localStorage.setItem('bukuUang.token',TOKEN)}catch(e){}ls.set('bukuUang.baru',Date.now());
@@ -1133,8 +1240,8 @@ $('logout').addEventListener('click',()=>{const n=antre(sesi).length;
   if(n&&!confirm(n+' perubahan belum terkirim. Perubahan itu dikirim setelah kamu masuk lagi di '+(hanyaMem()?'tab ini. Jangan tutup tab ini':'HP ini')+'. Tetap keluar?'))return;
   keluar()});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&TOKEN)pull()});
-setType('out');$('tgl').value=today();setKartuGoogle(null);setKartuKeamanan(null);renderPin();render();
+setType('out');$('tgl').value=today();setKartuGoogle(null);setKartuKeamanan(null);renderPin();renderIngat();render();
 if(TOKEN&&ME){gTunda=gHasil==='masuk';if(gHasil&&!gTunda&&GPESAN[gHasil])toast(GPESAN[gHasil]);masuk(true)}
 else{setMode('login');lock(gHasil==='hapus'?'Masuk kembali untuk menghapus akun':gHasil==='gagal'||gHasil==='batal'?GPESAN[gHasil]:'');if(gHasil==='masuk'){if(!TOKEN)selesaiGoogle()}else if(gHasil&&gHasil!=='gagal'&&gHasil!=='batal'&&GPESAN[gHasil])toast(GPESAN[gHasil])}
-if('serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
+if(navigator.serviceWorker?.register)navigator.serviceWorker.register('/sw.js').catch(()=>{});
 }
