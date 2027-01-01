@@ -79,13 +79,14 @@ class Elemen {
   addEventListener(n, f) { (this.dengar[n] ??= []).push(f); }
   picu(n, e = {}) { return Promise.all((this.dengar[n] || []).map(f => f({ target: this, preventDefault() {}, ...e }))); }
   querySelector() { return new Elemen(); } closest() { return null; }
-  setAttribute() {} removeAttribute() {} focus() {} scrollIntoView() {} appendChild() {} remove() {}
+  setAttribute() {} removeAttribute() {} focus() {} scrollIntoView() {} appendChild(e) { this.pasang?.(e); } remove() {}
 }
 
-export function buka(server, { ls = new Penyimpanan(), masuk = 'budi', jam, kunci = true, konfirmasi = () => true, search = '' } = {}) {
+export function buka(server, { ls = new Penyimpanan(), masuk = 'budi', jam, kunci = true, konfirmasi = () => true, search = '', tanpa = [] } = {}) {
   if (masuk && !ls.getItem('bukuUang.token')) { ls.setItem('bukuUang.token', 't-' + masuk); ls.setItem('bukuUang.me', JSON.stringify({ username: masuk, name: masuk })); ls.setItem('bukuUang.baru', String(Date.now())); }
   const el = {}, $ = id => el[id] ??= new Elemen(id), dok = new Elemen(), jendela = new Elemen(), waktu = [];
-  Object.assign(dok, { getElementById: $, querySelectorAll: () => [], createElement: () => new Elemen(), body: new Elemen(), head: new Elemen(), visibilityState: 'visible' });
+  Object.assign(dok, { getElementById: id => tanpa.includes(id) && !el[id] ? null : $(id), querySelectorAll: () => [], createElement: () => new Elemen(), body: new Elemen(), head: new Elemen(), visibilityState: 'visible' });
+  dok.body.pasang = e => { for (const x of [e, ...(e.isi || [])]) if (x.id) el[x.id] = x; };
   const D = jam ? class extends Date { constructor(...a) { a.length ? super(...a) : super(jam); } static now() { return +new Date(jam); } } : Date;
   let nilai = {};
   const Kosong = class { observe() {} unobserve() {} };

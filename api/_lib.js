@@ -114,10 +114,13 @@ export const refundAttempt = key => changeLimit(key, d => d.n > 0 ? { ...d, n: d
 
 /** Uses one attempt of every [key, max, ms]. Answers 429 or 503 and returns false when that is not possible. */
 export async function allowAttempts(res, batas) {
+  const terpakai = [];
   try {
     for (const b of batas) {
       const detik = await takeAttempt(...b);
-      if (detik) {
+      if (!detik) terpakai.push(b[0]);
+      else {
+        await Promise.all(terpakai.map(refundAttempt));
         res.setHeader('Retry-After', String(detik));
         res.status(429).json({ error: `Terlalu banyak percobaan. Coba lagi ${Math.ceil(detik / 60)} menit lagi` });
         return false;
@@ -133,7 +136,11 @@ export async function allowAttempts(res, batas) {
 
 /* ---------- session tokens (HMAC, 60 days) ---------- */
 const SESSION_TTL = 60 * 864e5;
-const KEY = () => createHash('sha256').update('cashlog-session-2:' + (process.env.SESSION_SECRET || process.env.BLOB_READ_WRITE_TOKEN || '')).digest();
+const KEY = () => {
+  const secret = process.env.SESSION_SECRET || process.env.BLOB_READ_WRITE_TOKEN;
+  if (!secret) throw new Error('SESSION_SECRET is missing'); // never sign with a key anyone can derive
+  return createHash('sha256').update('cashlog-session-2:' + secret).digest();
+};
 const accountId = user => createHmac('sha256', KEY()).update('cashlog-account:' + user.salt).digest('hex');
 const b64 = s => Buffer.from(s).toString('base64url');
 export function makeToken(u, user, sid = randomBytes(16).toString('hex')) {
@@ -154,7 +161,7 @@ function readToken(t) {
   catch { return null; }
 }
 
-const isLive = (user, { sid, account }) => !!user && account === accountId(user) && !(user.revoked?.[sid] > Date.now());
+const isLive = (user, { sid, account, exp }) => !!user && exp > Date.now() && account === accountId(user) && !(user.revoked?.[sid] > Date.now());
 
 /** Returns the authenticated session and user, or answers with an error and returns null. */
 export async function guard(req, res) {
@@ -226,7 +233,9 @@ export const googleAccount = async g => (await readGoogle(g)).account;
 export async function claimGoogle(g, u) {
   const { link, account } = await readGoogle(g);
   if (account) return account.username === u;
-  if (link?.data.u !== u) await writeJson(googlePath(g), { u }, link ? { etag: link.etag } : { overwrite: false });
+  // Another sign-up with this Google account may be between its two writes.
+  if (link && link.data.u !== u && link.data.at > Date.now() - 60e3) return false;
+  await writeJson(googlePath(g), { u, at: Date.now() }, link ? { etag: link.etag } : { overwrite: false });
   return true;
 }
 export async function linkGoogle(session, g) {
@@ -236,6 +245,7 @@ export async function linkGoogle(session, g) {
   if (!(await claimGoogle(g, session.u))) return 'dipakai';
   let hasil = 'terhubung';
   const ada = await changeUser(session.u, session.account, d => {
+    if (!isLive(d, session)) { hasil = 'gagal'; return null; }
     if (d.google) { hasil = d.google === g ? 'terhubung' : 'sudah'; return null; }
     return { ...d, google: g };
   });

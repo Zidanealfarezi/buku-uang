@@ -226,7 +226,8 @@ test('kartu Dompet untuk ketiga keadaan, hanyaMem, putuskan, dan signOut', async
   assert.equal(t1.pindah.length, 0);
   assert.match(t1.$('toastT').textContent, /Jangan tutup tab ini/);
   s1.online = true; await t1.jendela.picu('online'); await tenang();
-  await t1.$('gBtn').picu('click'); await tenang();
+  await t1.$('gBtn').picu('click'); await t1.isiDialog({ pw: 'rahasia123' }); await tenang();
+  assert.equal(s1.permintaan.find(p => p.body?.mode === 'mulai').body.password, 'rahasia123');
   assert.match(t1.pindah[0], /^https:\/\/accounts\.google\.com\//);
 
   const s2 = new Server({ akun: AKUN }); s2.google = { enabled: true, terhubung: true, sandi: true };
@@ -262,4 +263,21 @@ test('hasil Google batal dan status hubungkan menampilkan pesan', async () => {
   assert.equal(t3.$('toastT').textContent, 'Akun Google ini sudah dipakai akun Cashlog lain');
   const t4 = buka(s, { search: '?google=sudah' }); await tenang();
   assert.equal(t4.$('toastT').textContent, 'Akun ini sudah terhubung ke Google lain');
+});
+test('masuk Google dicegah selama ada catatan yang hanya ada di memori', async () => {
+  const s = new Server({ akun: AKUN }), ls = new Penyimpanan(); s.google = { enabled: true };
+  const t = buka(s, { ls }); await tenang();
+  ls.penuh = true; s.token.clear(); t.catat(1000, 'rawan'); await tenang();
+  assert.equal(t.$('lock').hidden, false);
+  await t.$('gMasuk').picu('click'); await tenang();
+  assert.equal(t.pindah.length, 0); assert.match(t.$('lockMsg').textContent, /password/);
+});
+test('hasil login Google dipakai kalau sesi lama ternyata sudah berakhir', async () => {
+  const s = new Server({ akun: AKUN }); s.google = { enabled: true, tiket: { username: 'ani' } }; s.token.clear();
+  const t = buka(s, { search: '?google=masuk' }); await tenang();
+  assert.equal(t.$('lock').hidden, true); assert.equal(t.ls.getItem('bukuUang.token'), 't-ani');
+});
+test('app.js baru tetap berjalan dengan index.html lama', async () => {
+  const s = new Server({ akun: AKUN }), t = buka(s, { tanpa: ['gMasuk', 'gInfo', 'passBox', 'gKartu', 'gStatus', 'gBtn'] }); await tenang();
+  assert.match(t.$('total').textContent, /100\.000/);
 });

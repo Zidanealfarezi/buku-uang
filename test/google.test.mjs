@@ -41,7 +41,7 @@ function browser() {
     }
     return { status, body: isi, lokasi: kepala.Location };
   };
-  const mulai = async token => new URL((await minta(google, { body: { mode: 'mulai' }, token })).body.url).searchParams;
+  const mulai = async (token, password = 'kata-sandi') => new URL((await minta(google, { body: { mode: 'mulai', ...(token ? { password } : {}) }, token })).body.url).searchParams;
   const balik = async (q, sub, ubah = {}) => {
     globalThis.fetch = async (url, o) => {
       permintaan.push({ url, body: new URLSearchParams(o.body), q });
@@ -129,4 +129,42 @@ test('tiket palsu, kedaluwarsa, atau dari cookie alur ditolak', async t => {
 test('pendaftaran tertutup juga berlaku untuk Google', async () => {
   process.env.ALLOW_SIGNUP = '0'; const b = browser(); await b.lewat('111');
   assert.equal((await b.post('selesai')).status, 403); assert.equal((await b.post('daftar', { username: 'budi' })).status, 403);
+});
+
+/* ---------- temuan review ---------- */
+test('menghubungkan Google meminta password akun', async () => {
+  const b = browser(), { token } = (await b.sandi('signup', 'lama')).body;
+  for (const password of [undefined, 'salah-sandi']) assert.equal((await b.post('mulai', { password }, token)).status, 403);
+  assert.equal((await b.post('mulai', { password: 'kata-sandi' }, token)).status, 200);
+});
+test('penghubungan ditolak kalau sesinya kedaluwarsa sebelum kembali dari Google', async t => {
+  let now = Date.now(); t.mock.method(Date, 'now', () => now);
+  const b = browser(), { token } = (await b.sandi('signup', 'lama')).body; now += 60 * 864e5 - 60e3;
+  const q = await b.mulai(token); now += 2 * 60e3;
+  assert.equal(await b.balik(q, '222'), '/?google=gagal');
+});
+test('dua pendaftaran serentak dari satu akun Google tidak meninggalkan akun terkunci', async () => {
+  const b = browser(), c = browser(); await b.lewat('111'); await c.lewat('111');
+  const h = await Promise.all([b.post('daftar', { username: 'satu' }), c.post('daftar', { username: 'dua' })]);
+  const akun = [...files.keys()].filter(k => k.startsWith('bukuuang/users/'));
+  assert.equal(akun.length, 1); assert.ok(h.some(r => r.status === 200));
+  const kunci = [...files.keys()].find(k => k.startsWith('bukuuang/google/'));
+  assert.equal(akun[0], `bukuuang/users/${JSON.parse(files.get(kunci).text).u}.json`);
+});
+test('klaim yang masih diproses tidak bisa ditimpa, klaim usang bisa', async t => {
+  let now = Date.now(); t.mock.method(Date, 'now', () => now);
+  const b = browser(); await b.lewat('111'); await b.post('daftar', { username: 'satu' });
+  files.delete('bukuuang/users/satu.json');
+  const c = browser(); await c.lewat('111'); assert.equal((await c.post('daftar', { username: 'dua' })).status, 409);
+  now += 2 * 60e3; assert.equal((await c.post('daftar', { username: 'dua' })).status, 200);
+});
+test('callback dengan state asing tidak membatalkan alur yang sah', async () => {
+  const b = browser(), q = await b.mulai();
+  assert.equal(await b.balik(q, '1', { state: 'asing' }), '/?google=gagal');
+  assert.equal(await b.balik(q, '1'), '/?google=masuk');
+});
+test('tanpa rahasia server, sesi dan tiket tidak diterbitkan', async t => {
+  t.mock.method(console, 'error', () => {});
+  const lama = process.env.SESSION_SECRET; delete process.env.SESSION_SECRET; delete process.env.BLOB_READ_WRITE_TOKEN;
+  try { assert.equal((await browser().post('mulai')).status, 503); } finally { process.env.SESSION_SECRET = lama; }
 });

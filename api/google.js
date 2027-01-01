@@ -1,10 +1,10 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { USERNAME, createUser, makeToken, guard, liveUser, seal, unseal, allowAttempts, googleAccount, claimGoogle, linkGoogle, unlinkGoogle } from './_lib.js';
+import { USERNAME, createUser, makeToken, guard, checkPassword, liveUser, seal, unseal, allowAttempts, refundAttempt, googleAccount, claimGoogle, linkGoogle, unlinkGoogle } from './_lib.js';
 
 // Sign in with Google: authorization code flow with PKCE, full-page redirects (popups are unreliable in iPhone Home Screen apps).
 // GET  /api/google                                  -> { enabled } ; with Bearer also { terhubung, sandi }
 // GET  /api/google?code&state                       -> back from Google, redirects to /?google=masuk|terhubung|dipakai|sudah|batal|gagal
-// POST /api/google { mode:"mulai" }                 -> { url } ; with Bearer: link Google to that account
+// POST /api/google { mode:"mulai" }                 -> { url } ; with Bearer and password: link Google to that account
 // POST /api/google { mode:"selesai" }               -> { token, username, name } or { baru:true, name }
 // POST /api/google { mode:"daftar", username }      -> { token, username, name }
 // POST /api/google { mode:"putus" } with Bearer     -> { ok:true }
@@ -38,10 +38,11 @@ async function tukar(req, code, alur) {
 }
 
 async function kembali(req, res) {
-  const cookies = [hapusCookie(ALUR)];
-  const ke = hasil => { res.setHeader('Set-Cookie', cookies); res.setHeader('Location', '/?google=' + hasil); return res.status(302).end(); };
+  const cookies = [];
+  const ke = hasil => { if (cookies.length) res.setHeader('Set-Cookie', cookies); res.setHeader('Location', '/?google=' + hasil); return res.status(302).end(); };
   const alur = baca(req, ALUR), { code, state, error } = req.query;
-  if (!alur || typeof state !== 'string' || state !== alur.state) return ke('gagal');
+  if (!alur || typeof state !== 'string' || state !== alur.state) return ke('gagal'); // keeps the cookie: a foreign link must not cancel a real sign-in
+  cookies.push(hapusCookie(ALUR));
   if (error) return ke(error === 'access_denied' ? 'batal' : 'gagal');
   if (typeof code !== 'string' || !code) return ke('gagal');
   try {
@@ -63,12 +64,21 @@ export default async function handler(req, res) {
   }
   if (req.method !== 'POST') return res.status(405).end();
   if (!aktif) return res.status(404).json({ error: 'Login Google belum diaktifkan' });
-  const { mode, username: nama } = req.body || {};
+  const { mode, username: nama, password: sandi } = req.body || {};
+  const ip = String(req.headers['x-real-ip'] || 'tanpa-ip');
   const masuk = (username, user) => { res.setHeader('Set-Cookie', hapusCookie(TIKET)); return res.json({ token: makeToken(username, user), username, name: user.name }); };
   try {
     if (mode === 'mulai') {
       let sesi;
-      if (req.headers.authorization) { const s = await guard(req, res); if (!s) return; sesi = { u: s.u, sid: s.sid, account: s.account }; }
+      if (req.headers.authorization) { 
+        const s = await guard(req, res); if (!s) return;
+        // A borrowed session must not become permanent access through someone else's Google account.
+        const batas = [['ip:' + ip, 20, 15 * MENIT], ['user:' + s.u, 50, 60 * MENIT]];
+        if (!(await allowAttempts(res, batas))) return;
+        if (!(await checkPassword(s.u, String(sandi || '').slice(0, 128)))) return res.status(403).json({ error: 'Password salah' });
+        await Promise.all(batas.map(([key]) => refundAttempt(key)));
+        sesi = { u: s.u, sid: s.sid, account: s.account, exp: s.exp };
+      }
       const alur = { state: acak(), nonce: acak(), verifier: acak(), sesi };
       res.setHeader('Set-Cookie', isiCookie(ALUR, seal(alur, ALUR, 10 * MENIT), 600));
       return res.json({ url: 'https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({
@@ -89,10 +99,10 @@ export default async function handler(req, res) {
     if (mode === 'selesai') return res.json({ baru: true, name: tiket.name });
     const username = String(nama || '').trim().toLowerCase();
     if (!USERNAME.test(username)) return res.status(400).json({ error: 'Username 3–24 karakter: huruf kecil, angka, titik, atau garis bawah' });
-    if (!(await allowAttempts(res, [['daftar:' + String(req.headers['x-real-ip'] || 'tanpa-ip'), 10, 60 * MENIT]]))) return;
+    if (!(await allowAttempts(res, [['daftar:' + ip, 10, 60 * MENIT]]))) return;
     // The link is valid only while the user file names the same Google account, so claiming first is harmless if the name is taken.
     if (await liveUser(username)) return res.status(409).json({ error: 'Username sudah dipakai' });
-    if (!(await claimGoogle(tiket.g, username))) return res.status(409).json({ error: 'Akun Google ini sudah dipakai' });
+    if (!(await claimGoogle(tiket.g, username))) return res.status(409).json({ error: 'Akun Google ini sedang atau sudah dipakai. Coba lagi sebentar' });
     const user = await createUser(username, null, tiket.name || username, tiket.g);
     if (!user) return res.status(409).json({ error: 'Username sudah dipakai' });
     return masuk(username, user);

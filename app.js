@@ -586,7 +586,9 @@ $('xls').addEventListener('click',async()=>{const B=$('xls');B.disabled=true;B.t
 
 /* ---------- mulai ---------- */
 {const h=new Date().getHours();$('greet').textContent=h<11?'Selamat pagi':h<15?'Selamat siang':h<18?'Selamat sore':'Selamat malam'}
-let lmode='login',gAktif=false,gAksi='';
+// index.html lama dari cache bisa bertemu app.js baru: bagian Google yang belum ada diganti elemen tersembunyi.
+for(const id of['gMasuk','gInfo','passBox','gKartu','gStatus','gBtn'])if(!$(id)){const w=document.createElement('div'),e=document.createElement('button');w.hidden=true;e.type='button';e.id=id;w.appendChild(e);w.isi=[e];document.body.appendChild(w)}
+let lmode='login',gAktif=false,gAksi='',gTunda=false;
 const GINFO='Google ini belum terhubung ke akun Cashlog. Pilih username untuk akun baru. Sudah punya akun? Masuk dengan password, lalu hubungkan Google di menu Dompet.';
 const GPESAN={gagal:'Login Google gagal. Coba lagi',batal:'Login Google dibatalkan',terhubung:'Google terhubung',dipakai:'Akun Google ini sudah dipakai akun Cashlog lain',sudah:'Akun ini sudah terhubung ke Google lain'};
 function setMode(m){lmode=m;for(const b of $('lseg').children)b.classList.toggle('on',b.dataset.m===m);
@@ -613,7 +615,7 @@ async function muatGoogle(){const s=sesi;
 // Tab lain mungkin sudah masuk dengan sesi baru; sesi itu tidak ikut dihapus.
 function signOut(msg,keluar){let simpan='';try{simpan=localStorage.getItem('bukuUang.token')||''}catch(e){}
   if(keluar?ls.get('bukuUang.me')?.username===sesi.u:simpan===TOKEN){ls.del('bukuUang.token');ls.del('bukuUang.me');ls.del(cache(sesi))}
-  clearTimeout(sesi.retry);clearTimeout(sesi.bersih);TOKEN='';ME=null;sesi=sesiBaru();S=full();closeAdd();tutup();setKartuGoogle(null);render();setMode('login');lock(msg)}
+  clearTimeout(sesi.retry);clearTimeout(sesi.bersih);TOKEN='';ME=null;sesi=sesiBaru();S=full();closeAdd();tutup();setKartuGoogle(null);render();setMode('login');lock(msg);if(gTunda&&!keluar){gTunda=false;selesaiGoogle()}}
 const qs=new URLSearchParams(location.search),mauCatat=qs.has('catat'),gHasil=qs.get('google');
 if(gHasil!==null)history.replaceState(null,'','/');
 async function masuk(awal){$('lock').hidden=true;$('lPass').value=$('lPass2').value='';sesi=sesiBaru(ME.username);
@@ -621,7 +623,7 @@ async function masuk(awal){$('lock').hidden=true;$('lPass').value=$('lPass2').va
   let d=ls.get(cache(sesi));if(!d&&awal&&(d=ls.get(LK))&&!ls.set(cache(sesi),d));else ls.del(LK);
   tampilAntre(sesi,d);showMe();
   if(mauCatat&&akunSorted().length&&!$('addOv').classList.contains('show'))openAdd();
-  await pull();scanCheck();
+  await pull();if(TOKEN)gTunda=false;scanCheck();
   if(mauCatat&&TOKEN&&!$('addOv').classList.contains('show')&&!masuk.sudah)openAdd();masuk.sudah=1;
   if(TOKEN&&Date.now()-ls.get('bukuUang.baru',0)>7*864e5)api('/api/auth').then(r=>{if(r.token&&TOKEN){TOKEN=r.token;try{localStorage.setItem('bukuUang.token',TOKEN)}catch(e){}ls.set('bukuUang.baru',Date.now())}}).catch(()=>{});
   if(TOKEN)muatGoogle()}
@@ -638,21 +640,25 @@ async function selesaiGoogle(){
 $('lseg').addEventListener('click',e=>{const b=e.target.closest('[data-m]');if(b)setMode(b.dataset.m)});
 $('lswitch').addEventListener('click',e=>{const b=e.target.closest('[data-m]');if(b)setMode(b.dataset.m)});
 $('eye').addEventListener('click',()=>{const t=$('lPass').type==='password';$('lPass').type=$('lPass2').type=t?'text':'password';$('eye').textContent=t?'Tutup':'Lihat'});
-$('gMasuk').addEventListener('click',async()=>{const b=$('gMasuk');b.disabled=true;$('lockMsg').textContent='';
+$('gMasuk').addEventListener('click',async()=>{const b=$('gMasuk');
+  if([...mem.keys()].some(k=>k.startsWith('bukuUang.op.'))){$('lockMsg').textContent='Ada catatan yang hanya tersimpan di tab ini. Masuk dengan password dulu supaya tidak hilang.';return}
+  b.disabled=true;$('lockMsg').textContent='';
   try{const r=await fetch('/api/google',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({mode:'mulai'})});
     const j=await r.json().catch(()=>({}));if(!r.ok||!j.url){$('lockMsg').textContent=j.error||'Gagal masuk dengan Google';return}
     location.assign(j.url);
   }catch(e){$('lockMsg').textContent='Tidak bisa tersambung ke server'}
   finally{b.disabled=false}});
 $('gBtn').addEventListener('click',async()=>{const s=sesi,b=$('gBtn');
-  if(gAksi==='hubung'){if(hanyaMem())return toast(pesanMem);b.disabled=true;
-    try{const r=await api('/api/google',{method:'POST',body:JSON.stringify({mode:'mulai'})},25000,s);aktif(s);if(hanyaMem())return toast(pesanMem);if(r.url)location.assign(r.url);else toast('Gagal menghubungkan Google')}
-    catch(e){if(e?.code!=='sesi'&&e?.code!=='login')toast('Gagal menghubungkan Google')}
-    finally{if(s===sesi)b.disabled=false}}
+  if(gAksi==='hubung'){if(hanyaMem())return toast(pesanMem);
+    dlg('Hubungkan Google',F('Password Cashlog','<input type="password" name="pw" autocomplete="current-password" required>')+simpan('Lanjut ke Google'),v=>{hubungGoogle(s,v.pw)})}
   else if(gAksi==='putus'){if(!confirm('Putuskan akun Google dari akun ini?'))return;b.disabled=true;
     try{await api('/api/google',{method:'POST',body:JSON.stringify({mode:'putus'})},25000,s);aktif(s);toast('Google diputus');await muatGoogle()}
     catch(e){if(e?.code!=='sesi'&&e?.code!=='login')toast('Gagal memutuskan Google')}
     finally{if(s===sesi)b.disabled=false}}});
+async function hubungGoogle(s,password){const b=$('gBtn');b.disabled=true;
+    try{const r=await api('/api/google',{method:'POST',body:JSON.stringify({mode:'mulai',password})},25000,s);aktif(s);if(hanyaMem())return toast(pesanMem);if(r.url)location.assign(r.url);else toast('Gagal menghubungkan Google')}
+    catch(e){if(e?.code!=='sesi'&&e?.code!=='login')toast(e?.code===403?'Password salah':e?.code===429?'Terlalu banyak percobaan. Coba lagi nanti':'Gagal menghubungkan Google')}
+    finally{if(s===sesi)b.disabled=false}}
 $('lockF').addEventListener('submit',async e=>{e.preventDefault();
   const username=$('lUser').value.trim().toLowerCase(),password=$('lPass').value,name=$('lName').value.trim(),m=t=>void($('lockMsg').textContent=t);
   if(!/^[a-z0-9_.]{3,24}$/.test(username))return m('Username 3–24 karakter: huruf kecil, angka, titik, atau garis bawah');
@@ -670,7 +676,7 @@ $('logout').addEventListener('click',()=>{const n=antre(sesi).length,t=TOKEN;
   if(t)fetch('/api/auth',{method:'POST',keepalive:true,headers:{'content-type':'application/json',authorization:'Bearer '+t},body:JSON.stringify({mode:'logout'})}).catch(()=>{})});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&TOKEN)pull()});
 setType('out');$('tgl').value=today();setKartuGoogle(null);render();
-if(TOKEN&&ME){if(gHasil&&gHasil!=='masuk'&&GPESAN[gHasil])toast(GPESAN[gHasil]);masuk(true)}
+if(TOKEN&&ME){gTunda=gHasil==='masuk';if(gHasil&&!gTunda&&GPESAN[gHasil])toast(GPESAN[gHasil]);masuk(true)}
 else{setMode('login');lock(gHasil==='gagal'||gHasil==='batal'?GPESAN[gHasil]:'');if(gHasil==='masuk'){if(!TOKEN)selesaiGoogle()}else if(gHasil&&gHasil!=='gagal'&&gHasil!=='batal'&&GPESAN[gHasil])toast(GPESAN[gHasil])}
 if('serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
 }

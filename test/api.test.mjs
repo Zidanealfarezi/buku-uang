@@ -228,6 +228,12 @@ test('satu username diblokir setelah 50 kali gagal dari banyak jaringan', async 
   assert.deepEqual(await ulang(50, i => coba('1.1.1.' + i)), Array(50).fill(401));
   assert.equal((await coba('9.9.9.9', { pw: password })).status, 429);
 });
+test('username yang terblokir tidak menguras jatah jaringan', async t => {
+  tanpaJeda(t); await ulang(50, i => coba('1.1.1.' + i));
+  assert.deepEqual(await ulang(25, () => coba('9.9.9.9')), Array(25).fill(429));
+  await coba('8.8.8.8', { mode: 'signup', u: 'lain', pw: password });
+  assert.equal((await coba('9.9.9.9', { u: 'lain', pw: password })).status, 200);
+});
 test('login yang berhasil tidak menghabiskan jatah', async t => {
   tanpaJeda(t);
   assert.deepEqual(await ulang(60, () => coba('1.1.1.1', { pw: password })), Array(60).fill(200));
