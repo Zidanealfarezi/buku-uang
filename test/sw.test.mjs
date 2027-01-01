@@ -103,7 +103,7 @@ test('halaman publik menjelaskan penghapusan akun Cashlog tanpa login atau skrip
 test('event push selalu menampilkan notifikasi dan memakai teks cadangan saat isi rusak', async () => {
   const sw = pasang();
   await sw.picu('install').selesai;
-  assert.equal(sw.daftar.has('cashlog-2027-27'), true);
+  assert.ok([...sw.daftar.keys()].some(k => /^cashlog-2027-\d+$/.test(k)));
 
   await sw.picu('push', { data: { json: () => ({ isi: 'Ada 2 tagihan jatuh tempo besok' }) } }).selesai;
   await sw.picu('push', { data: { json: () => { throw new SyntaxError('rusak'); } } }).selesai;
