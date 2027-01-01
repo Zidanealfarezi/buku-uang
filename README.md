@@ -14,6 +14,7 @@ Pencatat uang pribadi berbentuk web app, dioptimalkan untuk iPhone, di-hosting d
 - Pulihkan cadangan harian dari menu Dompet; pemulihan terakhir bisa dibatalkan
 - Sisa aman per hari di Beranda: uang siap pakai dikurangi tagihan rutin dan hutang sebelum pemasukan berikutnya
 - Ganti password dari menu Dompet dan lupa password dengan kode pemulihan
+- Target tabungan: kemajuan mengikuti saldo satu dompet, dengan perkiraan tercapai; dompet itu tidak dihitung di sisa aman per hari
 - Hapus akun permanen dari menu Dompet
 - Mode terang dan gelap mengikuti perangkat
 
@@ -77,4 +78,4 @@ Masuk menghasilkan sesi 60 hari yang dapat diperpanjang lewat `GET /api/auth`. `
 Folder `android/` membungkus situs ini sebagai Trusted Web Activity: isinya selalu mengikuti situs, jadi APK hanya perlu dibuat ulang kalau ikon, nama, atau alamatnya berubah. GitHub Actions **APK Android** merakitnya dengan secret `KUNCI_P12` (base64) dan `KUNCI_PASSWORD`. Naikkan `versionCode` di setiap rilis. `.well-known/assetlinks.json` harus tayang di situs utama supaya bilah alamat tersembunyi.
 
 ## Uji
-`node --test test/struk.test.mjs test/api.test.mjs test/app.test.mjs test/google.test.mjs test/android.test.mjs test/sw.test.mjs test/sandi.test.mjs test/app-sandi.test.mjs test/banding.test.mjs`
+`node --test test/struk.test.mjs test/api.test.mjs test/app.test.mjs test/google.test.mjs test/android.test.mjs test/sw.test.mjs test/sandi.test.mjs test/app-sandi.test.mjs test/banding.test.mjs test/target.test.mjs`
