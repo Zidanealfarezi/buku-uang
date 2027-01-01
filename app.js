@@ -26,7 +26,7 @@ let S=full(),type='out',cat='Makan',showN=30,undo=null,amount=0,editId=null,foto
 let per='bulan',cur=today().slice(0,7),filt='semua',hutV='aku';
 
 // index.html lama dari cache bisa bertemu app.js baru: elemen yang belum ada diganti elemen tersembunyi.
-for(const id of['gMasuk','gInfo','passBox','gKartu','gStatus','gBtn','kKartu','kStatus','gantiPw','buatKode','kodeBox','lKode','lupaBtn','hapusAkun','aman','cadB','tgtList','tgtHome','addTgt','cepat','cepatBox','bagiB'])if(!$(id)){const w=document.createElement('div'),e=document.createElement('button');w.hidden=true;e.type='button';e.id=id;w.appendChild(e);w.isi=[e];document.body.appendChild(w)}
+for(const id of['gMasuk','gInfo','passBox','gKartu','gStatus','gBtn','kKartu','kStatus','gantiPw','buatKode','kodeBox','lKode','lupaBtn','hapusAkun','aman','cadB','tgtList','tgtHome','addTgt','cepat','cepatBox','bagiB','pKartu','pStatus','pinB','bioB','pinX'])if(!$(id)){const w=document.createElement('div'),e=document.createElement('button');w.hidden=true;e.type='button';e.id=id;w.appendChild(e);w.isi=[e];document.body.appendChild(w)}
 
 /* ---------- simpan: antrean di HP, lalu server ---------- */
 let TOKEN='',ME=null;try{TOKEN=localStorage.getItem('bukuUang.token')||''}catch(e){}ME=ls.get('bukuUang.me',null);
@@ -904,17 +904,107 @@ $('buatKode').addEventListener('click',()=>{if(TOKEN&&!sesi.sedangHapus)formBuat
 async function muatGoogle(){const s=sesi;
   try{const r=await api('/api/google',{},25000,s);aktif(s);gAktif=!!r.enabled;akunSandi=typeof r.sandi==='boolean'?r.sandi:akunSandi;setKartuGoogle(r);setKartuKeamanan(r)}
   catch(e){if(s===sesi){setKartuGoogle(null);setKartuKeamanan(null)}}}
+/* ---------- kunci aplikasi: PIN dan sidik jari ---------- */
+// Menahan orang yang meminjam HP. Catatan di HP tidak dienkripsi, jadi ini bukan pengganti kunci layar HP.
+// Layarnya dibuat di sini supaya index.html lama dari cache tidak membuat kuncinya hilang.
+const TINGGAL=6e4,JEDA=[30,60,300,900,3600],kunciPin=u=>'bukuUang.kunci.'+u,bisaPin=!!globalThis.crypto?.subtle;
+{const w=document.createElement('div');w.id='pinL';w.className='pinl';w.hidden=true;w.style.cssText='position:fixed;inset:0;z-index:40;background:var(--bg);overflow-y:auto';
+  w.innerHTML='<form id="pinF" class="pinf" autocomplete="off" novalidate><div class="av">Rp</div><h2>Cashlog terkunci</h2><label class="f" for="pinI">Masukkan PIN</label><input type="text" id="pinI" class="pin" inputmode="numeric" maxlength="6" autocomplete="off"><p id="pinM" class="lmsg" role="alert"></p><button type="button" class="pill more" id="pinBio" hidden>Pakai sidik jari atau Face ID</button><button type="button" class="del" id="pinLupa">Lupa PIN?</button></form>';
+  document.body.appendChild(w)}
+let terkunci=false,nKunci=0,tinggal=0,bioJalan=null,cekJalan=false,pinT,bioAda=false,pinMem=null;
+const hex=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join(''),dariHex=s=>Uint8Array.from(String(s).match(/../g)||[],x=>parseInt(x,16));
+const acak=n=>crypto.getRandomValues(new Uint8Array(n));
+// Salah PIN tetap terhitung di tab ini walau penyimpanan HP penuh.
+const bacaPin=u=>{if(!u)return null;const c=ls.get(kunciPin(u),null);return c&&pinMem?.u===u&&pinMem.c.hash===c.hash?pinMem.c:c};
+function simpanPin(u,c){const ok=ls.set(kunciPin(u),c);pinMem=ok?null:{u,c};return ok}
+async function hashPin(pin,garam,putaran){const k=await crypto.subtle.importKey('raw',Uint8Array.from(pin,x=>x.charCodeAt(0)),'PBKDF2',false,['deriveBits']);
+  return hex(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:dariHex(garam),iterations:putaran},k,256))}
+const jedaPin=n=>n<5?0:JEDA[Math.min(n-5,JEDA.length-1)]*1000;
+// Kalau jam HP dimundurkan, tunggunya tidak lebih lama dari jeda yang seharusnya.
+const sisaTunggu=c=>Math.min(Math.max(0,n0(c?.sampai)-Date.now()),jedaPin(n0(c?.salah)));
+const teksTunggu=ms=>{const d=Math.ceil(ms/1000);return'Terlalu banyak salah. Coba lagi dalam '+(d<60?d+' detik':Math.ceil(d/60)+' menit')};
+// Hasil '' berarti benar.
+async function cekPin(u,pin){const c=bacaPin(u);if(!c)return'';const t=sisaTunggu(c);if(t)return teksTunggu(t);
+  // Dihitung salah dulu, supaya menutup aplikasi saat PIN diperiksa tidak memberi percobaan gratis.
+  const salah=n0(c.salah)+1;simpanPin(u,{...c,salah,sampai:jedaPin(salah)?Date.now()+jedaPin(salah):0});
+  if(await hashPin(pin,c.garam,c.putaran)!==c.hash)return salah>=5?teksTunggu(jedaPin(salah)):`PIN salah. Sisa ${5-salah} percobaan`;
+  const k=bacaPin(u);if(k?.hash===c.hash)simpanPin(u,{...k,salah:0,sampai:0});return''}
+function bekukan(ya){for(const e of document.body.children)if(e.id!=='pinL')e.inert=ya}
+function kunciAplikasi(){if(!TOKEN||!bacaPin(sesi.u))return;
+  if(!terkunci){terkunci=true;nKunci++;bekukan(true);document.activeElement?.blur?.();$('pinI').value='';$('pinM').textContent=''}
+  $('pinL').hidden=$('pinF').hidden=false;$('pinBio').hidden=!bacaPin(sesi.u).bio||!navigator.credentials;tampilTunggu();
+  if(document.visibilityState==='visible'){$('pinI').focus();bukaBio(true)}}
+function lepasKunci(){terkunci=false;nKunci++;clearTimeout(pinT);bioJalan?.abort();bioJalan=null;bekukan(false);$('pinL').hidden=true;$('pinI').value='';$('pinM').textContent=''}
+function tampilTunggu(){clearTimeout(pinT);if(!terkunci)return;const t=sisaTunggu(bacaPin(sesi.u)),i=$('pinI');
+  if(t){i.disabled=true;$('pinM').textContent=teksTunggu(t);pinT=setTimeout(tampilTunggu,1000)}
+  else if(i.disabled){i.disabled=false;$('pinM').textContent='';i.focus()}}
+async function cobaPin(){const i=$('pinI'),pin=i.value,ke=nKunci;if(!terkunci||cekJalan||!/^\d{6}$/.test(pin))return;cekJalan=true;
+  try{const m=await cekPin(sesi.u,pin);if(ke!==nKunci)return;if(!m)return lepasKunci();i.value='';$('pinM').textContent=m;tampilTunggu()}
+  catch(e){if(ke===nKunci){i.value='';$('pinM').textContent='PIN gagal diperiksa. Coba lagi'}}
+  finally{cekJalan=false}}
+async function bukaBio(otomatis){const c=bacaPin(sesi.u);if(!terkunci||!c?.bio||!navigator.credentials)return;
+  if(bioJalan){if(otomatis)return;bioJalan.abort()}
+  const a=bioJalan=new AbortController(),ke=nKunci;
+  try{const r=await navigator.credentials.get({signal:a.signal,publicKey:{challenge:acak(32),timeout:60000,userVerification:'required',allowCredentials:[{type:'public-key',id:dariHex(c.bio),transports:['internal']}]}});
+    // Bit ke-3 menandakan HP benar-benar memeriksa pemiliknya, bukan sekadar sentuhan.
+    if(ke!==nKunci)return;if(!r||hex(r.rawId)!==c.bio||!(new Uint8Array(r.response.authenticatorData)[32]&4))throw 0;
+    const k=bacaPin(sesi.u);if(k)simpanPin(sesi.u,{...k,salah:0,sampai:0});lepasKunci()}
+  catch(e){if(!otomatis&&ke===nKunci&&bioJalan===a)$('pinM').textContent='Belum berhasil. Coba lagi atau pakai PIN'}
+  finally{if(bioJalan===a)bioJalan=null}}
+// Saat ditinggal, isi aplikasi langsung ditutup supaya tidak terlihat di daftar aplikasi atau sekilas saat kembali.
+function saatTampil(){if(document.visibilityState!=='visible'){if(TOKEN&&bacaPin(sesi.u)){tinggal=tinggal||Date.now();if(!terkunci)$('pinF').hidden=true;$('pinL').hidden=false}return}
+  const t=tinggal;tinggal=0;if(terkunci)return kunciAplikasi();if(!t)return;
+  const lama=Date.now()-t;if(lama>TINGGAL||lama<0)kunciAplikasi();if(!terkunci)$('pinL').hidden=true}
+document.addEventListener('visibilitychange',saatTampil);addEventListener('pageshow',saatTampil);
+document.addEventListener('focusin',e=>{if(terkunci&&!e.target.closest?.('#pinL'))$('pinI').focus()});
+$('pinI').addEventListener('input',()=>{const i=$('pinI');i.value=i.value.replace(/\D/g,'').slice(0,6);cobaPin()});
+$('pinF').addEventListener('submit',e=>{e.preventDefault();cobaPin()});
+$('pinBio').addEventListener('click',()=>bukaBio(false));
+$('pinLupa').addEventListener('click',()=>{const u=sesi.u,c=bacaPin(u);if(!terkunci||!c)return;const n=antre(sesi).length;
+  if(!confirm('Kamu akan keluar, lalu masuk lagi dengan password atau Google. Perlu internet.'+(n?' '+n+' perubahan belum terkirim akan dikirim setelah kamu masuk lagi'+(hanyaMem()?'. Jangan tutup tab ini.':'.'):'')))return;
+  // PIN baru dihapus setelah pemiliknya berhasil masuk lagi.
+  simpanPin(u,{...c,lupa:true});keluar()});
+function pinSetelahMasuk(){const u=ME.username;if(!bacaPin(u)?.lupa)return false;pinMem=null;return ls.del(kunciPin(u))}
+function renderPin(){const c=TOKEN?bacaPin(sesi.u):null;$('pKartu').hidden=!TOKEN||!bisaPin;
+  $('pStatus').textContent=c?'Aktif di perangkat ini. Terkunci saat dibuka dan setelah ditinggal lebih dari 1 menit.':'Minta PIN setiap kali Cashlog dibuka di perangkat ini.';
+  $('pinB').textContent=c?'Ganti PIN':'Pasang PIN';$('pinX').hidden=!c;$('bioB').hidden=!c||!(c.bio||bioAda);$('bioB').textContent=c?.bio?'Matikan sidik jari atau Face ID':'Pakai sidik jari atau Face ID'}
+const inPin=(n,l,x='')=>F(l,`<input type="text" class="pin" name="${n}" inputmode="numeric" maxlength="6" autocomplete="off" required ${x}>`);
+const pinLemah=p=>/^(\d)\1+$/.test(p)||'01234567890'.includes(p)||'09876543210'.includes(p);
+// Dialog PIN: pesan salah tetap di dialog, dan hasil yang datang setelah akun berganti diabaikan.
+function dlgPin(judul,isi,tombol,kerja){const s=sesi;let sibuk=false;
+  dlg(judul,isi+'<p class="lmsg" id="pinP" role="alert"></p>'+simpan(tombol),v=>{if(sibuk)return Promise.resolve();sibuk=true;
+    return(async()=>{try{const m=await kerja(v,s);if(s!==sesi)return;if(m)$('pinP').textContent=m;else{tutup();renderPin()}}
+      catch(e){if(s===sesi)$('pinP').textContent='Gagal. Coba lagi'}finally{sibuk=false}})()})}
+$('pinB').addEventListener('click',()=>{if(!TOKEN||!bisaPin)return;const ada=!!bacaPin(sesi.u);
+  dlgPin(ada?'Ganti PIN':'Pasang PIN',(ada?inPin('lama','PIN sekarang'):'<p class="hint">Kalau lupa PIN, kamu perlu masuk lagi dengan password atau Google. PIN tidak menggantikan kunci layar HP.</p>')+inPin('baru','PIN baru, 6 angka')+inPin('ulang','Ulangi PIN baru'),'Simpan PIN',async(v,s)=>{
+    if(!/^\d{6}$/.test(v.baru||''))return'PIN harus 6 angka';if(pinLemah(v.baru))return'PIN terlalu mudah ditebak';if(v.baru!==v.ulang)return'PIN tidak sama';
+    if(bacaPin(s.u)){const m=await cekPin(s.u,v.lama||'');if(m)return m}
+    const garam=hex(acak(16)),putaran=200000,hash=await hashPin(v.baru,garam,putaran);if(s!==sesi)return'';
+    const c=bacaPin(s.u);if(!ls.set(kunciPin(s.u),{garam,putaran,hash,salah:0,sampai:0,...(c?.bio?{bio:c.bio}:{})}))return'Penyimpanan HP penuh. PIN belum tersimpan';
+    pinMem=null;toast(ada?'PIN diganti':'PIN dipasang');return''})});
+$('pinX').addEventListener('click',()=>{if(!TOKEN||!bacaPin(sesi.u))return;
+  dlgPin('Matikan PIN',inPin('lama','PIN sekarang'),'Matikan',async(v,s)=>{const m=await cekPin(s.u,v.lama||'');if(m||s!==sesi)return m;
+    if(!ls.del(kunciPin(s.u)))return'Gagal. Coba lagi';pinMem=null;toast('PIN dimatikan');return''})});
+$('bioB').addEventListener('click',async()=>{const s=sesi,c=bacaPin(s.u),b=$('bioB');if(!TOKEN||!c||b.disabled)return;
+  if(c.bio){const{bio,...k}=c;simpanPin(s.u,k);renderPin();return toast('Sidik jari atau Face ID dimatikan')}
+  b.disabled=true;
+  try{const r=await navigator.credentials.create({publicKey:{challenge:acak(32),rp:{name:'Cashlog'},user:{id:acak(16),name:s.u,displayName:ME.name},pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],timeout:60000,attestation:'none',
+      authenticatorSelection:{authenticatorAttachment:'platform',userVerification:'required',residentKey:'discouraged'}}});
+    const k=bacaPin(s.u);if(s!==sesi||!r||!k)return;if(simpanPin(s.u,{...k,bio:hex(r.rawId)}))toast('Sidik jari atau Face ID aktif');else toast('Penyimpanan HP penuh. Belum tersimpan')}
+  catch(e){if(s===sesi)toast('Sidik jari atau Face ID belum aktif. PIN tetap dipakai')}
+  finally{b.disabled=false;renderPin()}});
+globalThis.PublicKeyCredential?.isUserVerifyingPlatformAuthenticatorAvailable?.().then(x=>{bioAda=!!x&&!!navigator.credentials;renderPin()}).catch(()=>{});
 // Antrean yang belum terkirim sengaja tidak dihapus: dikirim setelah pemiliknya masuk lagi.
 // Tab lain mungkin sudah masuk dengan sesi baru; sesi itu tidak ikut dihapus.
 function signOut(msg,keluar){let simpan='';try{simpan=localStorage.getItem('bukuUang.token')||''}catch(e){}
   if(keluar?ls.get('bukuUang.me')?.username===sesi.u:simpan===TOKEN){ls.del('bukuUang.token');ls.del('bukuUang.me');ls.del(cache(sesi))}
   clearTimeout(sesi.retry);clearTimeout(sesi.bersih);TOKEN='';ME=null;sesi=sesiBaru();akunSandi=null;S=full();
-  kosongkanFoto();closeAdd();tutup();$('dX').disabled=false;$('dF').innerHTML='';setKartuGoogle(null);setKartuKeamanan(null);render();setMode('login');lock(msg);if(gTunda&&!keluar){gTunda=false;selesaiGoogle()}}
+  kosongkanFoto();closeAdd();tutup();$('dX').disabled=false;$('dF').innerHTML='';setKartuGoogle(null);setKartuKeamanan(null);lepasKunci();renderPin();render();setMode('login');lock(msg);if(gTunda&&!keluar){gTunda=false;selesaiGoogle()}}
 function bersihkanLokalAkun(u,penyimpanan=true){const s={u},p=pref(s),f=prefFoto(s),milik=k=>k?.startsWith(p)||k?.startsWith(f);
   for(const k of mem.keys())if(milik(k))mem.delete(k);
   for(const k of sudah)if(milik(k))sudah.delete(k);
   if(!penyimpanan)return;
-  const kunci=new Set([lama(s),cache(s),'bukuUang.akunId.'+u,...pilihanDompet.map(j=>prefDompet(j,u))]);
+  const kunci=new Set([lama(s),cache(s),kunciPin(u),'bukuUang.akunId.'+u,...pilihanDompet.map(j=>prefDompet(j,u))]);
   try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(milik(k))kunci.add(k)}}catch(e){}
   if(ls.get('bukuUang.me')?.username===u)for(const k of[LK,...pilihanDompet.map(kunciDompet),'bukuUang.token','bukuUang.me','bukuUang.baru'])kunci.add(k);
   for(const k of kunci)ls.del(k)}
@@ -964,6 +1054,7 @@ $('hapusAkun').addEventListener('click',async()=>{const s=sesi,b=$('hapusAkun');
 const qs=new URLSearchParams(location.search),mauCatat=qs.has('catat'),gHasil=qs.get('google');
 if(gHasil!==null)history.replaceState(null,'','/');
 async function masuk(awal){$('lock').hidden=true;$('lPass').value=$('lPass2').value=$('lKode').value='';sesi=sesiBaru(ME.username);
+  if(awal)kunciAplikasi();renderPin();
   pindahDompet(ME.username);
   // Salinan dari versi lama tidak bernama pemilik, jadi hanya dipakai kalau sesinya memang masih yang sama.
   let d=ls.get(cache(sesi));if(!d&&awal&&(d=ls.get(LK))&&!ls.set(cache(sesi),d));else ls.del(LK);
@@ -980,7 +1071,7 @@ async function lanjutMasuk(){const s=sesi;
 async function terimaMasuk(j,baru){
   pindahDompet(ls.get('bukuUang.me')?.username);
   TOKEN=j.token;ME={username:j.username,name:j.name||j.username};ls.set('bukuUang.me',ME);try{localStorage.setItem('bukuUang.token',TOKEN)}catch(e){}ls.set('bukuUang.baru',Date.now());
-  await masuk();if(baru)toast('Akun dibuat. Selamat datang, '+ME.name.split(' ')[0]+'!');}
+  const lupa=pinSetelahMasuk();await masuk();if(baru)toast('Akun dibuat. Selamat datang, '+ME.name.split(' ')[0]+'!');else if(lupa)toast('PIN dihapus. Pasang PIN baru di menu Dompet')}
 async function selesaiGoogle(){
   $('lockGo').disabled=$('gMasuk').disabled=true;$('lockMsg').textContent='';
   try{const r=await fetch('/api/google',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({mode:'selesai'})});
@@ -1029,12 +1120,13 @@ $('lockF').addEventListener('submit',async e=>{e.preventDefault();if($('lockGo')
     await selesai;
   }catch(e){m('Tidak bisa tersambung ke server')}
   finally{$('lockGo').disabled=false}});
-$('logout').addEventListener('click',()=>{const n=antre(sesi).length,t=TOKEN;
+function keluar(){const t=TOKEN;signOut('',true);
+  if(t)fetch('/api/auth',{method:'POST',keepalive:true,headers:{'content-type':'application/json',authorization:'Bearer '+t},body:JSON.stringify({mode:'logout'})}).catch(()=>{})}
+$('logout').addEventListener('click',()=>{const n=antre(sesi).length;
   if(n&&!confirm(n+' perubahan belum terkirim. Perubahan itu dikirim setelah kamu masuk lagi di '+(hanyaMem()?'tab ini. Jangan tutup tab ini':'HP ini')+'. Tetap keluar?'))return;
-  signOut('',true);
-  if(t)fetch('/api/auth',{method:'POST',keepalive:true,headers:{'content-type':'application/json',authorization:'Bearer '+t},body:JSON.stringify({mode:'logout'})}).catch(()=>{})});
+  keluar()});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&TOKEN)pull()});
-setType('out');$('tgl').value=today();setKartuGoogle(null);setKartuKeamanan(null);render();
+setType('out');$('tgl').value=today();setKartuGoogle(null);setKartuKeamanan(null);renderPin();render();
 if(TOKEN&&ME){gTunda=gHasil==='masuk';if(gHasil&&!gTunda&&GPESAN[gHasil])toast(GPESAN[gHasil]);masuk(true)}
 else{setMode('login');lock(gHasil==='hapus'?'Masuk kembali untuk menghapus akun':gHasil==='gagal'||gHasil==='batal'?GPESAN[gHasil]:'');if(gHasil==='masuk'){if(!TOKEN)selesaiGoogle()}else if(gHasil&&gHasil!=='gagal'&&gHasil!=='batal'&&GPESAN[gHasil])toast(GPESAN[gHasil])}
 if('serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});

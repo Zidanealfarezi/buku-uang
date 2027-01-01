@@ -198,7 +198,7 @@ export function buka(server, { ls = new Penyimpanan(), masuk = 'budi', jam, kunc
     FormData: class { *[Symbol.iterator]() { yield* Object.entries(nilai); } },
     setTimeout: (f, ms) => { const t = { f, ms }; waktu.push(t); return t; }, clearTimeout: t => { const i = waktu.indexOf(t); if (i >= 0) waktu.splice(i, 1); },
     addEventListener: (...a) => jendela.addEventListener(...a), fetch: (...a) => server.fetch(...a), ...tambahan };
-  const tab = { $, ls, jendela, waktu, pindah, riwayat, loc, salinan,
+  const tab = { $, dok, ls, jendela, waktu, pindah, riwayat, loc, salinan,
     klik: dataset => { const b = new Elemen(); b.dataset = dataset; return dok.picu('click', { target: { closest: () => b } }); },
     isiDialog: v => { nilai = v; return $('dF').picu('submit'); },
     batalDialog: () => $('dF').picu('click', { target: $('hapusBatal') }),
