@@ -849,7 +849,7 @@ $('lockF').addEventListener('submit',async e=>{e.preventDefault();if($('lockGo')
     const r=await fetch(mode==='google'?'/api/google':'/api/auth',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
     const j=await r.json().catch(()=>({}));if(!r.ok||!j.token)return m(j.error||'Gagal, coba lagi');
     // Kode hanya ada di jawaban ini, jadi ditampilkan tanpa menunggu sinkronisasi.
-    const selesai=terimaMasuk(j,mode==='signup'||mode==='google');
+    const selesai=terimaMasuk(j,!j.kode&&mode!=='login');
     if(j.kode)tampilKode(j.kode,mode==='pulih'?'Kode pemulihan baru':'Simpan kode pemulihan');
     await selesai;
   }catch(e){m('Tidak bisa tersambung ke server')}

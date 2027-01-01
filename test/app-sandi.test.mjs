@@ -94,7 +94,7 @@ test('lupa password: kode salah ditolak, kode benar masuk dan memberi kode baru'
   t.$('lKode').value = 'salah'; await t.$('lockF').picu('submit'); await tenang(); assert.match(t.$('lockMsg').textContent, /kode pemulihan salah/);
   t.$('lKode').value = 'aaaaa bbbbb ccccc ddddd'; await t.$('lockF').picu('submit'); await tenang();
   assert.equal(t.$('lock').hidden, true); assert.ok(t.$('dF').innerHTML.includes(s.pulih.budi.kode)); assert.notEqual(s.pulih.budi.kode, 'AAAAA-BBBBB-CCCCC-DDDDD');
-  assert.equal(t.$('lKode').value, ''); assert.match(t.$('total').textContent, /100\.000/);
+  assert.equal(t.$('lKode').value, ''); assert.doesNotMatch(t.$('toastT').textContent, /dibuat/, 'tidak menutupi tombol Salin'); assert.match(t.$('total').textContent, /100\.000/);
 });
 test('app.js baru tetap berjalan dengan index.html tanpa kartu Keamanan', async () => {
   const t = buka(server(), { tanpa: ['kKartu', 'kStatus', 'gantiPw', 'buatKode', 'kodeBox', 'lKode', 'lupaBtn'] }); await tenang();
