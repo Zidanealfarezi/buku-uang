@@ -203,3 +203,52 @@ test('data di atas batas menerima ukuran tetap dan penghapusan, tetapi menolak p
   assert.equal((await post('besar', null)).status, 200);
   assert.equal((await post('baru', {})).status, 200);
 });
+
+/* ---------- batas percobaan ---------- */
+async function coba(ip, { mode = 'login', u = username, pw = 'salah-sandi' } = {}) {
+  let status = 200, body; const kepala = {};
+  const res = { setHeader(k, v) { kepala[k] = v; }, status(c) { status = c; return this; }, json(v) { body = v; } };
+  await auth({ method: 'POST', headers: { 'x-real-ip': ip }, body: { mode, username: u, password: pw } }, res);
+  return { status, body, kepala };
+}
+const tanpaJeda = t => t.mock.method(globalThis, 'setTimeout', f => { queueMicrotask(f); });
+const ulang = async (n, f) => { const h = []; for (let i = 0; i < n; i++) h.push((await f(i)).status); return h; };
+
+test('satu jaringan diblokir setelah 20 kali gagal, lalu dibuka lagi setelah 15 menit', async t => {
+  tanpaJeda(t); let now = Date.UTC(2027, 0, 1); t.mock.method(Date, 'now', () => now);
+  assert.deepEqual(await ulang(20, i => coba('1.1.1.1', { u: 'orang' + i })), Array(20).fill(401));
+  const r = await coba('1.1.1.1', { pw: password });
+  assert.equal(r.status, 429); assert.match(r.body.error, /15 menit/); assert.equal(r.kepala['Retry-After'], '900');
+  assert.equal((await coba('2.2.2.2', { pw: password })).status, 200);
+  now += 15 * 60e3 + 1;
+  assert.equal((await coba('1.1.1.1', { pw: password })).status, 200);
+});
+test('satu username diblokir setelah 50 kali gagal dari banyak jaringan', async t => {
+  tanpaJeda(t);
+  assert.deepEqual(await ulang(50, i => coba('1.1.1.' + i)), Array(50).fill(401));
+  assert.equal((await coba('9.9.9.9', { pw: password })).status, 429);
+});
+test('username yang terblokir tidak menguras jatah jaringan', async t => {
+  tanpaJeda(t); await ulang(50, i => coba('1.1.1.' + i));
+  assert.deepEqual(await ulang(25, () => coba('9.9.9.9')), Array(25).fill(429));
+  await coba('8.8.8.8', { mode: 'signup', u: 'lain', pw: password });
+  assert.equal((await coba('9.9.9.9', { u: 'lain', pw: password })).status, 200);
+});
+test('login yang berhasil tidak menghabiskan jatah', async t => {
+  tanpaJeda(t);
+  assert.deepEqual(await ulang(60, () => coba('1.1.1.1', { pw: password })), Array(60).fill(200));
+});
+test('percobaan serentak tidak bisa melewati batas', async t => {
+  tanpaJeda(t);
+  const h = (await Promise.all(Array.from({ length: 80 }, () => coba('1.1.1.1')))).map(r => r.status);
+  assert.ok(h.filter(s => s === 401).length <= 20); assert.ok(h.every(s => s === 401 || s === 429));
+});
+test('pendaftaran dibatasi 10 per jam dari satu jaringan', async t => {
+  tanpaJeda(t);
+  assert.deepEqual(await ulang(11, i => coba('1.1.1.1', { mode: 'signup', u: 'baru' + i })), [...Array(10).fill(200), 429]);
+});
+test('alamat IP tidak tersimpan mentah', async t => {
+  tanpaJeda(t); await coba('203.0.113.7');
+  const batas = [...files].filter(([k]) => k.startsWith('bukuuang/batas/'));
+  assert.ok(batas.length); assert.doesNotMatch(JSON.stringify(batas), /203\.0\.113\.7/);
+});
