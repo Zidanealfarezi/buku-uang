@@ -26,7 +26,7 @@ let S=full(),type='out',cat='Makan',showN=30,undo=null,amount=0,editId=null,foto
 let per='bulan',cur=today().slice(0,7),filt='semua',hutV='aku';
 
 // index.html lama dari cache bisa bertemu app.js baru: elemen yang belum ada diganti elemen tersembunyi.
-for(const id of['gMasuk','gInfo','passBox','gKartu','gStatus','gBtn','kKartu','kStatus','gantiPw','buatKode','kodeBox','lKode','lupaBtn','hapusAkun','aman','cadB','tgtList','tgtHome','addTgt','cepat','cepatBox','bagiB','pKartu','pStatus','pinB','bioB','pinX','iKartu','iStatus','ingatB','ingatUji'])if(!$(id)){const w=document.createElement('div'),e=document.createElement('button');w.hidden=true;e.type='button';e.id=id;w.appendChild(e);w.isi=[e];document.body.appendChild(w)}
+for(const id of['gMasuk','gInfo','passBox','gKartu','gStatus','gBtn','kKartu','kStatus','gantiPw','buatKode','kodeBox','lKode','lupaBtn','hapusAkun','aman','cadB','tgtList','tgtHome','addTgt','cepat','cepatBox','bagiB','pKartu','pStatus','pinB','bioB','pinX','iKartu','iStatus','ingatB','ingatUji','pasangK','pasangH'])if(!$(id)){const w=document.createElement('div'),e=document.createElement('button');w.hidden=true;e.type='button';e.id=id;w.appendChild(e);w.isi=[e];document.body.appendChild(w)}
 
 /* ---------- simpan: antrean di HP, lalu server ---------- */
 let TOKEN='',ME=null;try{TOKEN=localStorage.getItem('bukuUang.token')||''}catch(e){}ME=ls.get('bukuUang.me',null);
@@ -684,6 +684,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
   else if('hari'in d){hariF=d.hari;filt='semua';renderRiw();if(hariF)$('fil').scrollIntoView({block:'start',behavior:'smooth'})}else if(d.bln)setPer('bulan',d.bln);
   else if('batas'in d)formBatas(d.batas);else if(d.h){hutV=d.h;renderHut()}
   else if(d.teman)tambahTeman(d.teman);else if(d.bagisalin)salin(teksBagi(d.bagisalin),'Tagihan disalin');else if(d.bagibatal)batalBagi(d.bagibatal);
+  else if(d.pasang)pasangApp();else if(d.pasangnanti){ls.set(TUTUP_PASANG,true);renderPasang();toast('Bisa dipasang nanti dari menu Dompet')}
   else if(d.tgt)formTarget(d.tgt);else if(d.tabung)tabung(d.tabung);
   else if(d.ak)formAkun(d.ak);else if(d.rut)formRutin(d.rut);else if(d.cad)return formCadangan(d.cad);
   else if(d.tk){const isi=$('addOv').classList.contains('show');formKat(d.tk,n=>{if(isi)setType(type,n)})}
@@ -1028,7 +1029,7 @@ cekBukaHut();
 if(navigator.serviceWorker?.addEventListener)navigator.serviceWorker.addEventListener('message',e=>{if(e.data?.buka==='hut')bukaHut()});
 function renderIngat(){
   if(!TOKEN||!sesi.u){$('iKartu').hidden=true;$('ingatB').disabled=$('ingatUji').disabled=false;return}
-  if(ios()&&!dipasang()){$('iKartu').hidden=false;$('iStatus').textContent='Pasang Cashlog ke Layar Utama lewat Safari (Bagikan → Tambah ke Layar Utama) untuk menyalakan pengingat.';$('ingatB').hidden=$('ingatUji').hidden=true;return}
+  if(ios()&&!dipasang()){$('iKartu').hidden=false;$('iStatus').textContent='Pasang Cashlog ke Layar Utama lewat Safari untuk menyalakan pengingat. Caranya ada di kartu Pasang Cashlog.';$('ingatB').hidden=$('ingatUji').hidden=true;return}
   if(!bisaPush()){$('iKartu').hidden=true;return}
   $('iKartu').hidden=false;
   const izin=Notification.permission,aktif=ingatAktif(sesi.u),sibuk=ingatSibuk===sesi;
@@ -1110,13 +1111,32 @@ $('ingatUji').addEventListener('click',()=>{
     finally{if(ingatSibuk===s){ingatSibuk=null;renderIngat()}}})});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&TOKEN)renderIngat()});
 addEventListener('online',()=>{if(ingatGagal&&ingatGagal===sesi)sinkronIngat()});
+/* ---------- pasang aplikasi ---------- */
+// Chrome memberi tahu kalau bisa dipasang. iPhone tidak punya tombolnya, jadi ditampilkan langkahnya.
+const TUTUP_PASANG='bukuUang.pasangTutup',UA=navigator.userAgent||'';
+// Browser di dalam aplikasi lain tidak bisa memasang apa pun.
+const dalamApp=/FBAN|FBAV|Instagram|Line\/|TikTok|musical_ly|BytedanceWebview|Twitter/i.test(UA);
+let tawar=null;
+const caraPasang=()=>dipasang()?'':tawar?'tombol':ios()?'iphone':'';
+function renderPasang(){const c=TOKEN?caraPasang():'',teks=c==='iphone'?'Supaya terbuka seperti aplikasi biasa dan pengingat bisa dipakai.':'Supaya terbuka seperti aplikasi biasa dari layar utama.',b=c==='iphone'?'Lihat caranya':'Pasang aplikasi';
+  $('pasangK').hidden=!c;$('pasangK').innerHTML=c?`<b>Pasang Cashlog</b><p class="hint">${teks}</p><button type="button" class="pill more" data-pasang="1">${b}</button>`:'';
+  const h=c&&!ls.get(TUTUP_PASANG,false);$('pasangH').hidden=!h;
+  $('pasangH').innerHTML=h?`<div class="card"><b>Pasang Cashlog di layar utama</b><p class="hint">${teks}</p><div class="cekb"><button type="button" class="mini" data-pasangnanti="1">Nanti saja</button><button type="button" class="mini g" data-pasang="1">${b}</button></div></div>`:''}
+async function pasangApp(){const c=caraPasang();if(!c)return renderPasang();
+  if(c==='tombol'){const t=tawar;tawar=null; // Hanya boleh dipakai sekali; Chrome mengirim yang baru kalau dibatalkan.
+    try{await t.prompt();await t.userChoice}catch(e){}return renderPasang()}
+  const n=antre(sesi).length,L=dalamApp?['Buka menu di pojok layar, lalu pilih <b>Buka di Safari</b>','Setelah Cashlog terbuka di Safari, masuk, lalu ketuk <b>Lihat caranya</b> lagi']:
+    ['Ketuk tombol <b>Bagikan</b> (kotak dengan panah ke atas). Kalau tidak terlihat, ketuk dulu tombol <b>•••</b>','Gulir ke bawah, lalu pilih <b>Tambah ke Layar Utama</b>','Ketuk <b>Tambah</b>','Buka Cashlog dari layar utama, lalu masuk lagi dengan akun yang sama'];
+  dlg('Pasang di iPhone atau iPad',`<ol class="cara">${L.map(x=>`<li>${x}</li>`).join('')}</ol>`+(n?`<p class="lmsg">${n} perubahan belum terkirim. Sambungkan internet dulu, karena aplikasi yang dipasang tidak bisa melihat catatan yang belum terkirim.</p>`:'')+simpan('Mengerti'),()=>{})}
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();tawar=e;renderPasang()});
+addEventListener('appinstalled',()=>{tawar=null;renderPasang();toast('Cashlog terpasang')});
 // Antrean yang belum terkirim sengaja tidak dihapus: dikirim setelah pemiliknya masuk lagi.
 // Tab lain mungkin sudah masuk dengan sesi baru; sesi itu tidak ikut dihapus.
 function signOut(msg,keluar){let simpan='';try{simpan=localStorage.getItem('bukuUang.token')||''}catch(e){}
   const akhir=keluar?ls.get('bukuUang.me')?.username===sesi.u:simpan===TOKEN;
   if(akhir){ls.del('bukuUang.token');ls.del('bukuUang.me');ls.del(cache(sesi))}
   clearTimeout(sesi.retry);clearTimeout(sesi.bersih);TOKEN='';ME=null;sesi=sesiBaru();akunSandi=null;S=full();
-  kosongkanFoto();closeAdd();tutup();$('dX').disabled=false;$('dF').innerHTML='';setKartuGoogle(null);setKartuKeamanan(null);lepasKunci();renderPin();ingatKeluar(akhir);render();setMode('login');lock(msg);if(gTunda&&!keluar){gTunda=false;selesaiGoogle()}}
+  kosongkanFoto();closeAdd();tutup();$('dX').disabled=false;$('dF').innerHTML='';setKartuGoogle(null);setKartuKeamanan(null);lepasKunci();renderPin();renderPasang();ingatKeluar(akhir);render();setMode('login');lock(msg);if(gTunda&&!keluar){gTunda=false;selesaiGoogle()}}
 function bersihkanLokalAkun(u,penyimpanan=true){const s={u},p=pref(s),f=prefFoto(s),milik=k=>k?.startsWith(p)||k?.startsWith(f);
   for(const k of mem.keys())if(milik(k))mem.delete(k);
   for(const k of sudah)if(milik(k))sudah.delete(k);
@@ -1171,7 +1191,7 @@ $('hapusAkun').addEventListener('click',async()=>{const s=sesi,b=$('hapusAkun');
 const qs=new URLSearchParams(location.search),mauCatat=qs.has('catat'),gHasil=qs.get('google');
 if(gHasil!==null)history.replaceState(null,'','/');
 async function masuk(awal){$('lock').hidden=true;$('lPass').value=$('lPass2').value=$('lKode').value='';sesi=sesiBaru(ME.username);
-  if(awal)kunciAplikasi();renderPin();renderIngat();
+  if(awal)kunciAplikasi();renderPin();renderIngat();renderPasang();
   pindahDompet(ME.username);
   // Salinan dari versi lama tidak bernama pemilik, jadi hanya dipakai kalau sesinya memang masih yang sama.
   let d=ls.get(cache(sesi));if(!d&&awal&&(d=ls.get(LK))&&!ls.set(cache(sesi),d));else ls.del(LK);
@@ -1244,7 +1264,7 @@ $('logout').addEventListener('click',()=>{const n=antre(sesi).length;
   if(n&&!confirm(n+' perubahan belum terkirim. Perubahan itu dikirim setelah kamu masuk lagi di '+(hanyaMem()?'tab ini. Jangan tutup tab ini':'HP ini')+'. Tetap keluar?'))return;
   keluar()});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&TOKEN)pull()});
-setType('out');$('tgl').value=today();setKartuGoogle(null);setKartuKeamanan(null);renderPin();renderIngat();render();
+setType('out');$('tgl').value=today();setKartuGoogle(null);setKartuKeamanan(null);renderPin();renderIngat();renderPasang();render();
 if(TOKEN&&ME){gTunda=gHasil==='masuk';if(gHasil&&!gTunda&&GPESAN[gHasil])toast(GPESAN[gHasil]);masuk(true)}
 else{setMode('login');lock(gHasil==='hapus'?'Masuk kembali untuk menghapus akun':gHasil==='gagal'||gHasil==='batal'?GPESAN[gHasil]:'');if(gHasil==='masuk'){if(!TOKEN)selesaiGoogle()}else if(gHasil&&gHasil!=='gagal'&&gHasil!=='batal'&&GPESAN[gHasil])toast(GPESAN[gHasil])}
 if(navigator.serviceWorker?.register)navigator.serviceWorker.register('/sw.js').catch(()=>{});

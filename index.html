@@ -194,6 +194,7 @@ textarea,input[type=search],input[type=month]{width:100%;min-height:46px;border:
 .catr{width:100%;border:0;background:none;color:inherit;padding:0;text-align:left;cursor:pointer;display:block}.catr small{font-size:13px;color:var(--mute)}.catr.over .tr i{background:var(--out)}.catr.over small{color:var(--out)}
 .catr.near .tr i{background:#d9a323}.tgt .t{border:0;background:none;color:inherit;padding:0;text-align:left;cursor:pointer}.tgt .tr{flex:1 0 100%;height:10px;border-radius:99px;background:var(--soft);overflow:hidden}.tgt .tr i{display:block;height:100%;border-radius:99px;background:var(--btn)}.tgt .kt{flex:1 0 100%;font-size:13px;color:var(--mute);margin-top:-4px}.pinf{max-width:320px;margin:0 auto;padding:calc(14vh + env(safe-area-inset-top)) 20px 24px;display:grid;gap:12px;justify-items:center;text-align:center}.pinf h2{margin:0}.pinf .pill,.pinf .del{width:100%;margin:0}.pinf[hidden]{display:none}
 .pin{-webkit-text-security:disc;text-align:center;letter-spacing:.4em;font-size:22px!important}
+.cara{margin:12px 0;padding-left:22px;display:grid;gap:10px;font-size:15px;line-height:1.45}#pasangH .cekb{display:flex;gap:10px;margin-top:12px}
 .cepat{margin:0 0 12px}.ln.bg input{width:140px;text-align:right}#bagiL{margin-top:10px}.card>b+.tgt,#tgtList>.tgt:first-child{margin-top:12px}.catr small{display:block;margin-top:2px}.catr.over small.bd{color:var(--mute)}
 .fil{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin-top:8px}.fil .pill{flex:none;background:var(--card)}.fil .pill.on{background:var(--lime)}
 .srch{margin-top:12px}.srch input{background:var(--card)}
@@ -259,6 +260,7 @@ button.av{border:0;padding:0;overflow:hidden;font-size:16px;cursor:pointer}.av i
       <div class="io" id="tiles"></div>
     </div>
     <div class="shot" id="shot"><div class="st" id="shotM" role="status" hidden></div><div class="fotob"><label class="fb g"><input type="file" class="sr fotoIn" accept="image/*" capture="environment"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Foto struk</label><label class="fb"><input type="file" class="sr fotoIn" accept="image/*" multiple><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="15" rx="3"/><circle cx="9" cy="11" r="2"/><path d="m21 16-5-5-9 9"/></svg>Galeri</label></div></div>
+    <div id="pasangH" hidden></div>
     <div id="todo"></div>
     <div id="pakHome"></div>
     <div class="chips" id="chips"></div>
@@ -301,6 +303,7 @@ button.av{border:0;padding:0;overflow:hidden;font-size:16px;cursor:pointer}.av i
     <div class="card"><b>Kategori</b><div id="katList"></div></div>
     <div class="card" id="kKartu" hidden><b>Keamanan</b><p class="hint" id="kStatus"></p><button type="button" class="pill more" id="gantiPw">Ganti password</button><button type="button" class="pill more" id="buatKode">Buat kode pemulihan</button></div>
     <div class="card" id="pKartu" hidden><b>Kunci aplikasi</b><p class="hint" id="pStatus"></p><button type="button" class="pill more" id="pinB">Pasang PIN</button><button type="button" class="pill more" id="bioB" hidden></button><button type="button" class="del" id="pinX" hidden>Matikan PIN</button></div>
+    <div class="card" id="pasangK" hidden></div>
     <div class="card" id="iKartu" hidden><b>Pengingat</b><p class="hint" id="iStatus"></p><button type="button" class="pill more" id="ingatB">Aktifkan pengingat</button><button type="button" class="pill more" id="ingatUji" hidden>Kirim contoh</button></div>
     <div class="card" id="gKartu" hidden><b>Akun Google</b><p class="hint" id="gStatus"></p><button type="button" class="pill more" id="gBtn" hidden></button></div>
     <button type="button" class="save" id="xls">Unduh Excel</button><button type="button" class="pill more" id="cadB">Pulihkan cadangan</button><button type="button" class="del" id="logout">Keluar dari Cashlog</button>

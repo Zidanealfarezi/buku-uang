@@ -5,6 +5,7 @@ Pencatat uang pribadi berbentuk web app, dioptimalkan untuk iPhone, di-hosting d
 ## Fitur
 - Catat uang keluar, masuk, dan pindah saldo; semua catatan bisa diubah, dihapus, dan dibatalkan
 - Catat cepat lewat satu kalimat di form catat ("nasi padang 15rb dana kemarin", "topup dana 50rb dari bca"); dibaca di HP, kategori ditebak dari catatan sebelumnya
+- Tombol pasang aplikasi di Android dan komputer, serta petunjuk langkah untuk iPhone
 - Pengingat jatuh tempo lewat notifikasi: sekali sehari sekitar jam 7 pagi WIB, hanya menyebut jumlah tagihan
 - Kunci aplikasi per perangkat dengan PIN 6 angka, ditambah sidik jari atau Face ID kalau didukung (data di HP tidak dienkripsi)
 - Bagi tagihan dari catatan pengeluaran: bagian teman menjadi piutang, laporan hanya menghitung bagian sendiri, dan tagihannya bisa disalin untuk dikirim
@@ -83,4 +84,4 @@ Masuk menghasilkan sesi 60 hari yang dapat diperpanjang lewat `GET /api/auth`. `
 Folder `android/` membungkus situs ini sebagai Trusted Web Activity: isinya selalu mengikuti situs, jadi APK hanya perlu dibuat ulang kalau ikon, nama, atau alamatnya berubah. GitHub Actions **APK Android** merakitnya dengan secret `KUNCI_P12` (base64) dan `KUNCI_PASSWORD`. Naikkan `versionCode` di setiap rilis. `.well-known/assetlinks.json` harus tayang di situs utama supaya bilah alamat tersembunyi.
 
 ## Uji
-`node --test test/struk.test.mjs test/api.test.mjs test/app.test.mjs test/google.test.mjs test/android.test.mjs test/sw.test.mjs test/sandi.test.mjs test/app-sandi.test.mjs test/banding.test.mjs test/target.test.mjs test/cepat.test.mjs test/bagi.test.mjs test/kunci.test.mjs test/ingat.test.mjs test/app-ingat.test.mjs`
+`node --test test/struk.test.mjs test/api.test.mjs test/app.test.mjs test/google.test.mjs test/android.test.mjs test/sw.test.mjs test/sandi.test.mjs test/app-sandi.test.mjs test/banding.test.mjs test/target.test.mjs test/cepat.test.mjs test/bagi.test.mjs test/kunci.test.mjs test/ingat.test.mjs test/app-ingat.test.mjs test/pasang.test.mjs`
