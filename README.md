@@ -16,6 +16,7 @@ Pencatat uang pribadi berbentuk web app, dioptimalkan untuk iPhone, di-hosting d
 - `index.html` — tampilan, `app.js` — logika, `struk.js` — pembaca teks struk, `sw.js` — buka tanpa internet
 - `api/data.js` — baca/tulis data (GET, POST ops)
 - `api/auth.js` — daftar & masuk (password di-hash scrypt, sesi token HMAC 60 hari)
+- `api/google.js` — masuk dengan Google (opsional)
 - `api/scan.js` — baca foto struk lewat Claude API (opsional)
 - `api/media.js` — simpan & tampilkan foto lampiran (private, per akun)
 - Database: **Vercel Blob (private)** — `bukuuang/users/<username>.json` dan `bukuuang/data/<username>.json`; cadangan harian 7 hari terakhir di `bukuuang/backup/<username>/<0-6>.json`
@@ -31,10 +32,19 @@ Pencatat uang pribadi berbentuk web app, dioptimalkan untuk iPhone, di-hosting d
 | `GEMINI_API_KEY` | tidak | baca foto dengan Gemini, gratis dari aistudio.google.com |
 | `AI_GATEWAY` | tidak | isi `1` untuk memakai Vercel AI Gateway (butuh kartu di Vercel) |
 | `ANTHROPIC_API_KEY` | tidak | baca foto lewat Claude API; tanpa ini dipakai Vercel AI Gateway, lalu pembaca di HP |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | tidak | tombol Masuk dengan Google; keduanya harus terisi |
 | `SCAN_MODEL` | tidak | model pembaca foto |
 
 ## Lupa password
 Hapus file `bukuuang/users/<username>.json` dari Blob store (dashboard Vercel → Storage → Blob), lalu daftar ulang dengan username yang sama. Data di `bukuuang/data/<username>.json` tidak ikut terhapus.
+
+## Login Google
+1. Google Cloud Console → APIs & Services → Credentials → OAuth client ID jenis **Web application**.
+2. Isi **Authorized redirect URIs** dengan `https://<domain>/api/google` (tambahkan alamat preview kalau ingin mengujinya di sana).
+3. Isi `GOOGLE_CLIENT_ID` dan `GOOGLE_CLIENT_SECRET` di Vercel, lalu deploy ulang.
+4. Di OAuth consent screen, ubah status ke **In production** supaya tidak terbatas untuk pengguna uji.
+
+Akun lama menghubungkan Google dari menu Dompet. Akun yang dibuat lewat Google tidak punya password.
 
 ## Batas percobaan
 Login gagal dibatasi 20 kali per 15 menit untuk satu alamat IP dan 50 kali per jam untuk satu username; pendaftaran 10 kali per jam untuk satu alamat IP. Hitungannya di `bukuuang/batas/` (nama file di-hash). Perangkat yang sudah masuk tidak terpengaruh.
@@ -47,4 +57,4 @@ Masuk menghasilkan sesi 60 hari yang dapat diperpanjang lewat `GET /api/auth`. `
 2. Settings → Accessibility → Touch → Back Tap → Double Tap → pilih shortcut tadi.
 
 ## Uji
-`node --test test/struk.test.mjs test/api.test.mjs test/app.test.mjs`
+`node --test test/struk.test.mjs test/api.test.mjs test/app.test.mjs test/google.test.mjs`
