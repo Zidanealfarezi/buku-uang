@@ -234,6 +234,8 @@ button.av{border:0;padding:0;overflow:hidden;font-size:16px;cursor:pointer}.av i
 #seg{grid-template-columns:repeat(4,minmax(0,1fr))}#seg.tiga{grid-template-columns:repeat(3,minmax(0,1fr))}
 .it .ic.pk{background:var(--lime2);color:var(--green)}.it .mini{flex:none}.it small.telat{color:var(--out)}#dF .row label.f{margin-bottom:0}#dF .fotob{margin-bottom:4px}
 .pf{display:grid;justify-items:center;gap:16px}.pf .av{width:132px;height:132px;font-size:48px;overflow:hidden}.pf .fb{width:100%}
+.lupa{justify-self:end;border:0;background:none;color:var(--green);font-weight:700;font-size:14px;cursor:pointer;padding:2px 4px;margin-top:-6px}
+.kodep{background:var(--soft);border-radius:16px;padding:14px;text-align:center;font:700 18px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.06em;user-select:all;word-break:break-all;margin:12px 0}
 </style>
 </head>
 <body>
@@ -293,6 +295,7 @@ button.av{border:0;padding:0;overflow:hidden;font-size:16px;cursor:pointer}.av i
     <div class="card"><b>Dompet</b><div id="akunList"></div><button type="button" class="pill more" id="addAk">+ Tambah dompet</button></div>
     <div class="card"><b>Rutin tiap bulan atau minggu</b><div id="rutList"></div><button type="button" class="pill more" id="addRut">+ Tambah gaji atau tagihan</button></div>
     <div class="card"><b>Kategori</b><div id="katList"></div></div>
+    <div class="card" id="kKartu" hidden><b>Keamanan</b><p class="hint" id="kStatus"></p><button type="button" class="pill more" id="gantiPw">Ganti password</button><button type="button" class="pill more" id="buatKode">Buat kode pemulihan</button></div>
     <div class="card" id="gKartu" hidden><b>Akun Google</b><p class="hint" id="gStatus"></p><button type="button" class="pill more" id="gBtn" hidden></button></div>
     <button type="button" class="save" id="xls">Unduh Excel</button><button type="button" class="pill more" id="cadB">Pulihkan cadangan</button><button type="button" class="del" id="logout">Keluar dari Cashlog</button>
     <div class="card hapus-akun">
@@ -355,8 +358,10 @@ button.av{border:0;padding:0;overflow:hidden;font-size:16px;cursor:pointer}.av i
     <p id="gInfo" class="hint" hidden></p>
     <div id="nameBox" hidden><label class="f" for="lName">Nama</label><input type="text" id="lName" autocomplete="name" placeholder="Nama kamu"></div>
     <div><label class="f" for="lUser">Username</label><input type="text" id="lUser" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="mis. zidane"></div>
+    <div id="kodeBox" hidden><label class="f" for="lKode">Kode pemulihan</label><input type="text" id="lKode" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="XXXXX-XXXXX-XXXXX-XXXXX"></div>
     <div id="passBox"><label class="f" for="lPass">Password</label><div class="pw"><input type="password" id="lPass" autocomplete="current-password" placeholder="Minimal 8 karakter"><button type="button" id="eye" aria-label="Tampilkan password">Lihat</button></div></div>
     <div id="pass2Box" hidden><label class="f" for="lPass2">Ulangi password</label><input type="password" id="lPass2" autocomplete="new-password" placeholder="Ketik ulang password"></div>
+    <button type="button" class="lupa" id="lupaBtn">Lupa password?</button>
     <p id="lockMsg" class="lmsg" role="alert"></p>
     <button class="save" id="lockGo">Masuk</button>
     <button type="button" class="pill more" id="gMasuk" hidden>Masuk dengan Google</button>

@@ -12,6 +12,7 @@ Pencatat uang pribadi berbentuk web app, dioptimalkan untuk iPhone, di-hosting d
 - Laporan bulanan dan tahunan, unduh Excel
 - Pulihkan cadangan harian dari menu Dompet; pemulihan terakhir bisa dibatalkan
 - Sisa aman per hari di Beranda: uang siap pakai dikurangi tagihan rutin dan hutang sebelum pemasukan berikutnya
+- Ganti password dari menu Dompet dan lupa password dengan kode pemulihan
 - Hapus akun permanen dari menu Dompet
 - Mode terang dan gelap mengikuti perangkat
 
@@ -39,8 +40,12 @@ Pencatat uang pribadi berbentuk web app, dioptimalkan untuk iPhone, di-hosting d
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | tidak | tombol Masuk dengan Google; keduanya harus terisi |
 | `SCAN_MODEL` | tidak | model pembaca foto |
 
-## Lupa password
-Hapus file `bukuuang/users/<username>.json` dari Blob store (dashboard Vercel → Storage → Blob), lalu daftar ulang dengan username yang sama. Data di `bukuuang/data/<username>.json` tidak ikut terhapus.
+## Ganti dan lupa password
+Ganti password dari kartu **Keamanan** di menu Dompet. Semua perangkat lain keluar, perangkat ini tetap masuk.
+
+Kode pemulihan (20 karakter acak) tampil sekali saat mendaftar. Akun lama membuatnya dari kartu **Keamanan**. Di layar masuk, **Lupa password?** meminta username, kode, dan password baru, lalu memberi kode baru karena setiap kode hanya berlaku sekali. Server hanya menyimpan hash kode di file akun (`pulih`). Nomor `v` di file akun naik setiap password berganti dan mengakhiri semua sesi sebelumnya.
+
+Tanpa kode dan tanpa Google, akun hanya bisa dibuka pengelola: hapus file `bukuuang/users/<username>.json` dari Blob store (dashboard Vercel → Storage → Blob), lalu daftar ulang dengan username yang sama. Data di `bukuuang/data/<username>.json` tidak ikut terhapus.
 
 ## Login Google
 1. Google Cloud Console → APIs & Services → Credentials → OAuth client ID jenis **Web application**.
@@ -58,7 +63,7 @@ Penghapusan mencakup profil, catatan, cadangan, foto, tautan Google, dan sesi ak
 Panduan publik tersedia di [hapus-akun.html](hapus-akun.html).
 
 ## Batas percobaan
-Login gagal dibatasi 20 kali per 15 menit untuk satu alamat IP dan 50 kali per jam untuk satu username; pendaftaran 10 kali per jam untuk satu alamat IP. Hitungannya di `bukuuang/batas/` (nama file di-hash). Perangkat yang sudah masuk tidak terpengaruh.
+Login gagal dibatasi 20 kali per 15 menit untuk satu alamat IP dan 50 kali per jam untuk satu username; pendaftaran 10 kali per jam dan kode pemulihan yang salah 10 kali per 15 menit untuk satu alamat IP. Hitungannya di `bukuuang/batas/` (nama file di-hash). Perangkat yang sudah masuk tidak terpengaruh.
 
 ## Sesi perangkat
 Masuk menghasilkan sesi 60 hari yang dapat diperpanjang lewat `GET /api/auth`. `POST /api/auth` dengan `{ "mode": "logout" }` dan header `Authorization: Bearer <token>` mencabut sesi perangkat itu. Menghapus file akun untuk reset password mengakhiri semua sesi akun tersebut, termasuk setelah username yang sama didaftarkan ulang. Pengguna yang masih memakai token dari versi lama perlu masuk lagi sekali.
@@ -71,4 +76,4 @@ Masuk menghasilkan sesi 60 hari yang dapat diperpanjang lewat `GET /api/auth`. `
 Folder `android/` membungkus situs ini sebagai Trusted Web Activity: isinya selalu mengikuti situs, jadi APK hanya perlu dibuat ulang kalau ikon, nama, atau alamatnya berubah. GitHub Actions **APK Android** merakitnya dengan secret `KUNCI_P12` (base64) dan `KUNCI_PASSWORD`. Naikkan `versionCode` di setiap rilis. `.well-known/assetlinks.json` harus tayang di situs utama supaya bilah alamat tersembunyi.
 
 ## Uji
-`node --test test/struk.test.mjs test/api.test.mjs test/app.test.mjs test/google.test.mjs test/android.test.mjs test/sw.test.mjs`
+`node --test test/struk.test.mjs test/api.test.mjs test/app.test.mjs test/google.test.mjs test/android.test.mjs test/sw.test.mjs test/sandi.test.mjs test/app-sandi.test.mjs`

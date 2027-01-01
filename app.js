@@ -26,11 +26,11 @@ let S=full(),type='out',cat='Makan',showN=30,undo=null,amount=0,editId=null,foto
 let per='bulan',cur=today().slice(0,7),filt='semua',hutV='aku';
 
 // index.html lama dari cache bisa bertemu app.js baru: elemen yang belum ada diganti elemen tersembunyi.
-for(const id of['gMasuk','gInfo','passBox','gKartu','gStatus','gBtn','hapusAkun','aman','cadB'])if(!$(id)){const w=document.createElement('div'),e=document.createElement('button');w.hidden=true;e.type='button';e.id=id;w.appendChild(e);w.isi=[e];document.body.appendChild(w)}
+for(const id of['gMasuk','gInfo','passBox','gKartu','gStatus','gBtn','kKartu','kStatus','gantiPw','buatKode','kodeBox','lKode','lupaBtn','hapusAkun','aman','cadB'])if(!$(id)){const w=document.createElement('div'),e=document.createElement('button');w.hidden=true;e.type='button';e.id=id;w.appendChild(e);w.isi=[e];document.body.appendChild(w)}
 
 /* ---------- simpan: antrean di HP, lalu server ---------- */
 let TOKEN='',ME=null;try{TOKEN=localStorage.getItem('bukuUang.token')||''}catch(e){}ME=ls.get('bukuUang.me',null);
-const sesiBaru=u=>({u,chain:Promise.resolve(),retry:0,bersih:0,sedangHapus:false});
+const sesiBaru=u=>({u,chain:Promise.resolve(),retry:0,bersih:0,sedangHapus:false,mati:new Set()});
 let sesi=sesiBaru(ME?.username),urutan=0;
 const mem=new Map(),sudah=new Set(),MAX_OP=200;
 const pref=s=>'bukuUang.op.'+s.u+':',prefFoto=s=>'bukuUang.foto.'+s.u+':',lama=s=>'bukuUang.antre.'+s.u;
@@ -57,11 +57,18 @@ function antre(s,pindah=false){const p=pref(s),q=bacaKunci(p),L=ls.get(lama(s),[
   return [...q].sort(([a],[b])=>a<b?-1:a>b?1:0)}
 const hanyaMem=()=>[...mem.keys()].some(k=>k.startsWith(pref(sesi)));
 function setSync(t,ok){if(hanyaMem()){t=pesanMem;ok=false}$('sync').textContent=t;$('sync').hidden=!!ok;$('dot').classList.toggle('off',!ok)}
+function simpanToken(s,t){if(TOKEN&&TOKEN!==t)s.mati.add(TOKEN);TOKEN=t;
+  const me=ls.get('bukuUang.me');if(!me||me.username===s.u){try{localStorage.setItem('bukuUang.token',t)}catch(e){}ls.set('bukuUang.baru',Date.now())}}
+function tokenBaru(s,tok){let t='';try{t=localStorage.getItem('bukuUang.token')||''}catch(e){}
+  if(t&&t!==tok&&!s.mati.has(t)&&ls.get('bukuUang.me')?.username===s.u)return t;
+  return TOKEN&&TOKEN!==tok&&!s.mati.has(TOKEN)?TOKEN:''}
 async function api(path,{hapus=false,...opt}={},ms=25000,s=sesi,biner=false){
-  aktif(s);
-  const r=await fetch(path,{...opt,signal:AbortSignal.timeout(ms),headers:{'content-type':'application/json',authorization:'Bearer '+TOKEN,...(opt.headers||{})}});
+  aktif(s);const tok=TOKEN;
+  const r=await fetch(path,{...opt,signal:AbortSignal.timeout(ms),headers:{'content-type':'application/json',authorization:'Bearer '+tok,...(opt.headers||{})}});
   aktif(s);
   if(r.status===401){if(s.sedangHapus&&!hapus)throw{code:'jeda'};
+    if(tok)s.mati.add(tok);
+    const baru=tokenBaru(s,tok);if(baru){TOKEN=baru;throw{code:'ulang'}}
     signOut('Sesi berakhir, silakan masuk lagi. '+(hanyaMem()?'Jangan tutup tab ini: ada catatan yang belum terkirim.':'Catatan yang belum terkirim tetap aman.'));throw{code:'login'}}
   if(!r.ok){const d=await r.json().catch(()=>({}));aktif(s);throw{code:r.status,pesan:d?.error}}
   const d=await (biner?r.blob():r.json());aktif(s);return d}
@@ -69,7 +76,9 @@ const terapkan=(d,o)=>{if(o.obj===null)delete d[o.col][o.id];else d[o.col][o.id]
 // Data server ditambah perubahan yang belum terkirim, supaya catatan offline tidak pernah tertimpa.
 function merge(s,d){aktif(s);ls.set(cache(s),d);tampilAntre(s,d)}
 function tampilAntre(s,d){S=full(d);for(const[,g]of antre(s))for(const o of g.ops)terapkan(S,o);render()}
-function fail(s,e){if(s!==sesi||s.sedangHapus)return;clearTimeout(s.retry);s.retry=setTimeout(flush,15000);
+function fail(s,e){if(s!==sesi||s.sedangHapus)return;clearTimeout(s.retry);
+  if(e?.code==='ulang'){s.retry=setTimeout(pull,50);return} // Token sudah diganti tab ini atau tab lain.
+  s.retry=setTimeout(flush,15000);
   const n=antre(s).length;setSync(e?.code===413?'Penyimpanan penuh':n?'Offline. '+n+' perubahan dikirim nanti':'Offline',0)}
 // Kelompok yang mendahului perubahan pada entri yang sama ikut dalam POST, dalam urutan semula.
 function ruang(q,d){const kunci=o=>o.col+'/'+o.id,terakhir=new Map(),jalur=[],calon=[];
@@ -139,6 +148,7 @@ addEventListener('storage',e=>{if(!e.newValue||!e.key)return;
   if(e.key===TERHAPUS){let u;try{u=JSON.parse(e.newValue)?.u}catch(err){}
     if(u){bersihkanLokalAkun(u,false);if(sesi.u===u)akhiriHapus(sesi,false)}return}
   if(!TOKEN||!sesi.u)return;
+  if(e.key==='bukuUang.token'){if(ls.get('bukuUang.me')?.username===sesi.u&&e.newValue!==TOKEN&&!sesi.mati.has(e.newValue)){sesi.mati.add(TOKEN);TOKEN=e.newValue}return}
   if(e.key===cache(sesi))tampilAntre(sesi,ls.get(e.key));
   else if(e.key.startsWith(pref(sesi))){for(const o of ls.get(e.key)?.ops||[])terapkan(S,o);render();flush()}});
 
@@ -421,11 +431,11 @@ function hapusTx(id){const o=[{col:'tx',id,obj:null}],b=[{col:'tx',id,obj:S.tx[i
 async function salin(k){try{await navigator.clipboard.writeText(k);toast('Kode disalin')}catch(e){toast(k)}}
 
 /* ---------- lembar kecil ---------- */
-let dSub=null,dBatal=null;
-function dlg(title,html,fn,batal=null){$('dT').textContent=title;$('dF').innerHTML=html;dSub=fn;dBatal=batal;$('ov').classList.add('show')}
-function tutup(){dSub=dBatal=null;$('ov').classList.remove('show')}
+let dSub=null,dBatal=null,dLatar=true;
+function dlg(title,html,fn,batal=null,latar=true){$('dT').textContent=title;$('dF').innerHTML=html;dSub=fn;dBatal=batal;dLatar=latar;$('ov').classList.add('show')}
+function tutup(){dSub=dBatal=null;dLatar=true;$('ov').classList.remove('show')}
 function batalDlg(){if($('dX').disabled)return;const fn=dBatal;tutup();fn?.()}
-$('dX').addEventListener('click',batalDlg);$('ov').addEventListener('click',e=>{if(e.target.id==='ov')batalDlg()});
+$('dX').addEventListener('click',batalDlg);$('ov').addEventListener('click',e=>{if(e.target.id==='ov'&&dLatar)batalDlg()});
 $('dF').addEventListener('click',e=>{if(e.target.id==='hapusBatal')batalDlg()});
 $('dF').addEventListener('input',e=>{if(e.target.dataset.rp!==undefined){const n=digit(e.target.value);e.target.value=n?ang(n):e.target.value.trim()==='0'?'0':''}});
 $('dF').addEventListener('submit',e=>{e.preventDefault();if(!dSub||$('dX').disabled)return;
@@ -652,19 +662,23 @@ async function formCadangan(id){const s=sesi,c=daftarCad.find(x=>x.id===id);if(!
 
 /* ---------- mulai ---------- */
 {const h=new Date().getHours();$('greet').textContent=h<11?'Selamat pagi':h<15?'Selamat siang':h<18?'Selamat sore':'Selamat malam'}
-let lmode='login',gAktif=false,gAksi='',gTunda=false,akunSandi=null;
+let lmode='login',gAktif=false,gAksi='',gTunda=false,akunSandi=null,pulihAt=0;
 const GINFO='Google ini belum terhubung ke akun Cashlog. Pilih username untuk akun baru. Sudah punya akun? Masuk dengan password, lalu hubungkan Google di menu Dompet.';
 const GPESAN={gagal:'Login Google gagal. Coba lagi',batal:'Login Google dibatalkan',terhubung:'Google terhubung',dipakai:'Akun Google ini sudah dipakai akun Cashlog lain',sudah:'Akun ini sudah terhubung ke Google lain',beda:'Pilih akun Google yang terhubung ke akun Cashlog ini'};
+const KINFO='Kode pemulihan diberikan saat kamu mendaftar atau dibuat di menu Dompet. Tidak punya kodenya? Kembali, lalu masuk dengan Google kalau akunmu sudah terhubung.';
+const tanpaG=m=>m==='google'||m==='pulih';
 function setMode(m){lmode=m;for(const b of $('lseg').children)b.classList.toggle('on',b.dataset.m===m);
-  $('lseg').hidden=m==='google';$('gInfo').hidden=m!=='google';$('gInfo').textContent=m==='google'?GINFO:'';
-  $('nameBox').hidden=$('pass2Box').hidden=m!=='signup';$('passBox').hidden=m==='google';
-  $('lockGo').textContent=m==='login'?'Masuk':'Buat akun';$('gMasuk').hidden=!gAktif||m==='google';
-  $('lPass').autocomplete=m==='signup'?'new-password':'current-password';
-  $('lswitch').innerHTML=m==='login'?'Belum punya akun? <button type="button" data-m="signup">Daftar</button>':'Sudah punya akun? <button type="button" data-m="login">Masuk</button>';
+  $('lseg').hidden=tanpaG(m);$('gInfo').hidden=!tanpaG(m);$('gInfo').textContent=m==='google'?GINFO:m==='pulih'?KINFO:'';
+  $('nameBox').hidden=m!=='signup';$('kodeBox').hidden=m!=='pulih';
+  $('passBox').hidden=m==='google';$('pass2Box').hidden=m!=='signup'&&m!=='pulih';$('lupaBtn').hidden=m!=='login';
+  const pL=$('passBox').querySelector('label');if(pL)pL.textContent=m==='pulih'?'Password baru':'Password';
+  $('lockGo').textContent=m==='login'?'Masuk':m==='pulih'?'Ganti password':'Buat akun';$('gMasuk').hidden=!gAktif||tanpaG(m);
+  $('lPass').autocomplete=m==='login'?'current-password':'new-password';
+  $('lswitch').innerHTML=m==='login'?'Belum punya akun? <button type="button" data-m="signup">Daftar</button>':m==='pulih'?'Ingat password? <button type="button" data-m="login">Masuk</button>':'Sudah punya akun? <button type="button" data-m="login">Masuk</button>';
   $('lockMsg').textContent=''}
-function cekGoogle(){$('gMasuk').hidden=!gAktif||lmode==='google';
-  fetch('/api/google').then(r=>r.ok?r.json():{}).then(j=>{gAktif=!!j.enabled;$('gMasuk').hidden=!gAktif||lmode==='google'}).catch(()=>{gAktif=false;$('gMasuk').hidden=true})}
-function lock(msg){$('lock').hidden=false;$('lockMsg').textContent=msg||'';$('lPass').value='';$('lPass2').value='';cekGoogle()}
+function cekGoogle(){$('gMasuk').hidden=!gAktif||tanpaG(lmode);
+  fetch('/api/google').then(r=>r.ok?r.json():{}).then(j=>{gAktif=!!j.enabled;$('gMasuk').hidden=!gAktif||tanpaG(lmode)}).catch(()=>{gAktif=false;$('gMasuk').hidden=true})}
+function lock(msg){$('lock').hidden=false;$('lockMsg').textContent=msg||'';$('lPass').value=$('lPass2').value=$('lKode').value='';cekGoogle()}
 function showMe(){if(!ME)return;$('greet').textContent=$('greet').textContent.split(',')[0]+', '+ME.name.split(' ')[0];renderProfil()}
 function setKartuGoogle(r){$('gBtn').disabled=false;
   if(!r?.enabled){$('gKartu').hidden=true;$('gBtn').hidden=true;$('gStatus').textContent='';gAksi='';return}
@@ -672,15 +686,55 @@ function setKartuGoogle(r){$('gBtn').disabled=false;
   if(!r.terhubung){$('gStatus').textContent='Belum terhubung';$('gBtn').textContent='Hubungkan Google';$('gBtn').hidden=false;gAksi='hubung'}
   else if(r.sandi){$('gStatus').textContent='Terhubung ke Google';$('gBtn').textContent='Putuskan Google';$('gBtn').hidden=false;gAksi='putus'}
   else{$('gStatus').textContent='Masuk lewat Google';$('gBtn').hidden=true;$('gBtn').textContent='';gAksi=''}}
+function setKartuKeamanan(r){
+  if(!r?.sandi){$('kKartu').hidden=true;$('kStatus').textContent='';pulihAt=0;return}
+  pulihAt=Number(r.pulih)||0;$('kKartu').hidden=false;
+  $('kStatus').textContent=pulihAt?'Kode pemulihan dibuat '+tglS(ymd(new Date(pulihAt))):'Belum ada kode pemulihan';
+  $('buatKode').textContent=pulihAt?'Buat kode pemulihan baru':'Buat kode pemulihan'}
+function tampilKode(kode,judul='Simpan kode pemulihan'){
+  dlg(judul,'<p class="hint">Simpan kode ini di tempat aman. Kode hanya tampil sekali ini dan dipakai kalau kamu lupa password.</p>'
+    +`<div class="kodep">${esc(kode)}</div><button type="button" class="pill more" data-salin="${esc(kode)}">Salin</button>${simpan('Sudah disimpan')}`,
+    ()=>{},null,false)}
+function formGantiPw(){const s=sesi;
+  dlg('Ganti password',F('Password lama','<input type="password" name="pw" autocomplete="current-password" maxlength="128" required>')
+    +F('Password baru','<input type="password" name="baru" autocomplete="new-password" placeholder="Minimal 8 karakter" maxlength="128" required>')
+    +F('Ulangi password baru','<input type="password" name="ulang" autocomplete="new-password" placeholder="Ketik ulang password baru" maxlength="128" required>')
+    +'<button class="save" id="gantiGo">Simpan password</button>',v=>{
+    const pw=String(v.pw||''),baru=String(v.baru||''),ulang=String(v.ulang||'');
+    if(!pw)return'Isi password lama';if(baru.length<8)return'Password baru minimal 8 karakter';if(baru.length>128)return'Password maksimal 128 karakter';
+    if(baru!==ulang)return'Password baru tidak sama';
+    return(async()=>{const b=$('gantiGo'),x=$('dX');b.disabled=x.disabled=true;b.textContent='Menyimpan…';
+      try{const jalan=s.chain.then(()=>kunciSinkron(s,async()=>{aktif(s);if(s.sedangHapus)throw{code:'jeda'};
+          const r=await api('/api/auth',{method:'POST',body:JSON.stringify({mode:'ganti',password:pw,baru})},25000,s);
+          aktif(s);if(!r.token)throw{pesan:'Gagal mengganti password'};simpanToken(s,r.token)}));
+        s.chain=jalan.catch(()=>{});await jalan;x.disabled=false;tutup();toast('Password diganti');flush()}
+      catch(e){if(s===sesi&&e?.code!=='sesi'&&e?.code!=='login'&&e?.code!=='jeda')
+        toast(e?.pesan||(e?.code==='ulang'?'Sesi baru saja diperbarui. Coba lagi':e?.code?'Gagal mengganti password. Coba lagi':'Butuh internet untuk mengganti password. Coba lagi'))}
+      finally{if(s===sesi){b.disabled=x.disabled=false;b.textContent='Simpan password'}}})()})}
+function formBuatKode(){const s=sesi;
+  dlg(pulihAt?'Buat kode pemulihan baru':'Buat kode pemulihan',
+    (pulihAt?'<p class="hint">Kode pemulihan lama tidak akan berlaku lagi setelah kode baru dibuat.</p>':'')
+    +F('Password Cashlog','<input type="password" name="pw" autocomplete="current-password" maxlength="128" required>')
+    +'<button class="save" id="kodeGo">Buat kode</button>',v=>{
+    const pw=String(v.pw||'');if(!pw)return'Isi password kamu';
+    return(async()=>{const b=$('kodeGo'),x=$('dX');b.disabled=x.disabled=true;b.textContent='Membuat…';
+      try{const r=await api('/api/auth',{method:'POST',body:JSON.stringify({mode:'kode',password:pw})},25000,s);
+        aktif(s);if(!r.kode)throw{pesan:'Gagal membuat kode pemulihan'};
+        setKartuKeamanan({sandi:true,pulih:r.at||Date.now()});x.disabled=false;tutup();tampilKode(r.kode,'Kode pemulihan baru')}
+      catch(e){if(s===sesi&&e?.code!=='sesi'&&e?.code!=='login'&&e?.code!=='jeda')
+        toast(e?.pesan||(e?.code==='ulang'?'Sesi baru saja diperbarui. Coba lagi':e?.code?'Gagal membuat kode. Coba lagi':'Butuh internet untuk membuat kode. Coba lagi'))}
+      finally{if(s===sesi){b.disabled=x.disabled=false;b.textContent='Buat kode'}}})()})}
+$('gantiPw').addEventListener('click',()=>{if(TOKEN&&!sesi.sedangHapus)formGantiPw()});
+$('buatKode').addEventListener('click',()=>{if(TOKEN&&!sesi.sedangHapus)formBuatKode()});
 async function muatGoogle(){const s=sesi;
-  try{const r=await api('/api/google',{},25000,s);aktif(s);gAktif=!!r.enabled;akunSandi=typeof r.sandi==='boolean'?r.sandi:akunSandi;setKartuGoogle(r)}
-  catch(e){if(s===sesi)setKartuGoogle(null)}}
+  try{const r=await api('/api/google',{},25000,s);aktif(s);gAktif=!!r.enabled;akunSandi=typeof r.sandi==='boolean'?r.sandi:akunSandi;setKartuGoogle(r);setKartuKeamanan(r)}
+  catch(e){if(s===sesi){setKartuGoogle(null);setKartuKeamanan(null)}}}
 // Antrean yang belum terkirim sengaja tidak dihapus: dikirim setelah pemiliknya masuk lagi.
 // Tab lain mungkin sudah masuk dengan sesi baru; sesi itu tidak ikut dihapus.
 function signOut(msg,keluar){let simpan='';try{simpan=localStorage.getItem('bukuUang.token')||''}catch(e){}
   if(keluar?ls.get('bukuUang.me')?.username===sesi.u:simpan===TOKEN){ls.del('bukuUang.token');ls.del('bukuUang.me');ls.del(cache(sesi))}
   clearTimeout(sesi.retry);clearTimeout(sesi.bersih);TOKEN='';ME=null;sesi=sesiBaru();akunSandi=null;S=full();
-  kosongkanFoto();closeAdd();tutup();$('dX').disabled=false;$('dF').innerHTML='';setKartuGoogle(null);render();setMode('login');lock(msg);if(gTunda&&!keluar){gTunda=false;selesaiGoogle()}}
+  kosongkanFoto();closeAdd();tutup();$('dX').disabled=false;$('dF').innerHTML='';setKartuGoogle(null);setKartuKeamanan(null);render();setMode('login');lock(msg);if(gTunda&&!keluar){gTunda=false;selesaiGoogle()}}
 function bersihkanLokalAkun(u,penyimpanan=true){const s={u},p=pref(s),f=prefFoto(s),milik=k=>k?.startsWith(p)||k?.startsWith(f);
   for(const k of mem.keys())if(milik(k))mem.delete(k);
   for(const k of sudah)if(milik(k))sudah.delete(k);
@@ -734,7 +788,7 @@ $('hapusAkun').addEventListener('click',async()=>{const s=sesi,b=$('hapusAkun');
   konfirmasiHapus(akunSandi?'delete':'mulai')});
 const qs=new URLSearchParams(location.search),mauCatat=qs.has('catat'),gHasil=qs.get('google');
 if(gHasil!==null)history.replaceState(null,'','/');
-async function masuk(awal){$('lock').hidden=true;$('lPass').value=$('lPass2').value='';sesi=sesiBaru(ME.username);
+async function masuk(awal){$('lock').hidden=true;$('lPass').value=$('lPass2').value=$('lKode').value='';sesi=sesiBaru(ME.username);
   pindahDompet(ME.username);
   // Salinan dari versi lama tidak bernama pemilik, jadi hanya dipakai kalau sesinya memang masih yang sama.
   let d=ls.get(cache(sesi));if(!d&&awal&&(d=ls.get(LK))&&!ls.set(cache(sesi),d));else ls.del(LK);
@@ -745,11 +799,12 @@ async function lanjutMasuk(){const s=sesi;
   if(mauCatat&&akunSorted().length&&!$('addOv').classList.contains('show'))openAdd();
   await pull();if(TOKEN)gTunda=false;scanCheck();
   if(mauCatat&&TOKEN&&!$('addOv').classList.contains('show')&&!masuk.sudah)openAdd();masuk.sudah=1;
-  if(TOKEN&&Date.now()-ls.get('bukuUang.baru',0)>7*864e5)api('/api/auth').then(r=>{if(r.token&&s===sesi&&!s.sedangHapus){TOKEN=r.token;try{localStorage.setItem('bukuUang.token',TOKEN)}catch(e){}ls.set('bukuUang.baru',Date.now())}}).catch(()=>{});
+  if(TOKEN&&Date.now()-ls.get('bukuUang.baru',0)>7*864e5){const awal=TOKEN;
+    api('/api/auth',{},25000,s).then(r=>{if(r.token&&s===sesi&&!s.sedangHapus&&TOKEN===awal&&!tokenBaru(s,awal))simpanToken(s,r.token)}).catch(()=>{})}
   if(TOKEN)muatGoogle()}
 async function terimaMasuk(j,baru){
   pindahDompet(ls.get('bukuUang.me')?.username);
-  TOKEN=j.token;ME={username:j.username,name:j.name||j.username};try{localStorage.setItem('bukuUang.token',TOKEN)}catch(e){}ls.set('bukuUang.me',ME);ls.set('bukuUang.baru',Date.now());
+  TOKEN=j.token;ME={username:j.username,name:j.name||j.username};ls.set('bukuUang.me',ME);try{localStorage.setItem('bukuUang.token',TOKEN)}catch(e){}ls.set('bukuUang.baru',Date.now());
   await masuk();if(baru)toast('Akun dibuat. Selamat datang, '+ME.name.split(' ')[0]+'!');}
 async function selesaiGoogle(){
   $('lockGo').disabled=$('gMasuk').disabled=true;$('lockMsg').textContent='';
@@ -758,10 +813,11 @@ async function selesaiGoogle(){
     if(j.token)await terimaMasuk(j,false);else if(j.baru){setMode('google');$('lUser').focus()}else $('lockMsg').textContent='Gagal masuk dengan Google';
   }catch(e){$('lockMsg').textContent='Tidak bisa tersambung ke server'}
   finally{$('lockGo').disabled=$('gMasuk').disabled=false}}
-$('lseg').addEventListener('click',e=>{const b=e.target.closest('[data-m]');if(b)setMode(b.dataset.m)});
-$('lswitch').addEventListener('click',e=>{const b=e.target.closest('[data-m]');if(b)setMode(b.dataset.m)});
+$('lseg').addEventListener('click',e=>{if($('lockGo').disabled)return;const b=e.target.closest('[data-m]');if(b)setMode(b.dataset.m)});
+$('lswitch').addEventListener('click',e=>{if($('lockGo').disabled)return;const b=e.target.closest('[data-m]');if(b)setMode(b.dataset.m)});
+$('lupaBtn').addEventListener('click',()=>{if(!$('lockGo').disabled)setMode('pulih')});
 $('eye').addEventListener('click',()=>{const t=$('lPass').type==='password';$('lPass').type=$('lPass2').type=t?'text':'password';$('eye').textContent=t?'Tutup':'Lihat'});
-$('gMasuk').addEventListener('click',async()=>{const b=$('gMasuk');
+$('gMasuk').addEventListener('click',async()=>{const b=$('gMasuk');if(b.disabled||$('lockGo').disabled)return;
   if([...mem.keys()].some(k=>k.startsWith('bukuUang.op.'))){$('lockMsg').textContent='Ada catatan yang hanya tersimpan di tab ini. Masuk dengan password dulu supaya tidak hilang.';return}
   b.disabled=true;$('lockMsg').textContent='';
   try{const r=await fetch('/api/google',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({mode:'mulai'})});
@@ -780,15 +836,22 @@ async function hubungGoogle(s,password){const b=$('gBtn');b.disabled=true;
     try{const r=await api('/api/google',{method:'POST',body:JSON.stringify({mode:'mulai',password})},25000,s);aktif(s);if(hanyaMem())return toast(pesanMem);if(r.url)location.assign(r.url);else toast('Gagal menghubungkan Google')}
     catch(e){if(e?.code!=='sesi'&&e?.code!=='login')toast(e?.code===403?'Password salah':e?.code===429?'Terlalu banyak percobaan. Coba lagi nanti':'Gagal menghubungkan Google')}
     finally{if(s===sesi)b.disabled=false}}
-$('lockF').addEventListener('submit',async e=>{e.preventDefault();
-  const username=$('lUser').value.trim().toLowerCase(),password=$('lPass').value,name=$('lName').value.trim(),m=t=>void($('lockMsg').textContent=t);
+$('lockF').addEventListener('submit',async e=>{e.preventDefault();if($('lockGo').disabled)return;
+  const mode=lmode,username=$('lUser').value.trim().toLowerCase(),password=$('lPass').value,name=$('lName').value.trim(),kode=$('lKode').value.trim(),m=t=>void($('lockMsg').textContent=t);
   if(!/^[a-z0-9_.]{3,24}$/.test(username))return m('Username 3–24 karakter: huruf kecil, angka, titik, atau garis bawah');
-  if(lmode!=='google'&&password.length<8)return m('Password minimal 8 karakter');
-  if(lmode==='signup'){if(!name)return m('Isi nama kamu');if(password!==$('lPass2').value)return m('Password tidak sama')}
+  if(mode==='pulih'&&!kode)return m('Isi kode pemulihan');
+  if(mode!=='google'&&password.length<8)return m('Password minimal 8 karakter');
+  if(mode!=='google'&&password.length>128)return m('Password maksimal 128 karakter');
+  if(mode==='signup'&&!name)return m('Isi nama kamu');
+  if((mode==='signup'||mode==='pulih')&&password!==$('lPass2').value)return m('Password tidak sama');
   $('lockGo').disabled=true;m('');
-  try{const r=await fetch(lmode==='google'?'/api/google':'/api/auth',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(lmode==='google'?{mode:'daftar',username}:{mode:lmode,username,password,name})});
+  try{const body=mode==='google'?{mode:'daftar',username}:mode==='pulih'?{mode:'pulih',username,kode,baru:password}:{mode,username,password,name};
+    const r=await fetch(mode==='google'?'/api/google':'/api/auth',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
     const j=await r.json().catch(()=>({}));if(!r.ok||!j.token)return m(j.error||'Gagal, coba lagi');
-    await terimaMasuk(j,lmode!=='login');
+    // Kode hanya ada di jawaban ini, jadi ditampilkan tanpa menunggu sinkronisasi.
+    const selesai=terimaMasuk(j,mode==='signup'||mode==='google');
+    if(j.kode)tampilKode(j.kode,mode==='pulih'?'Kode pemulihan baru':'Simpan kode pemulihan');
+    await selesai;
   }catch(e){m('Tidak bisa tersambung ke server')}
   finally{$('lockGo').disabled=false}});
 $('logout').addEventListener('click',()=>{const n=antre(sesi).length,t=TOKEN;
@@ -796,7 +859,7 @@ $('logout').addEventListener('click',()=>{const n=antre(sesi).length,t=TOKEN;
   signOut('',true);
   if(t)fetch('/api/auth',{method:'POST',keepalive:true,headers:{'content-type':'application/json',authorization:'Bearer '+t},body:JSON.stringify({mode:'logout'})}).catch(()=>{})});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&TOKEN)pull()});
-setType('out');$('tgl').value=today();setKartuGoogle(null);render();
+setType('out');$('tgl').value=today();setKartuGoogle(null);setKartuKeamanan(null);render();
 if(TOKEN&&ME){gTunda=gHasil==='masuk';if(gHasil&&!gTunda&&GPESAN[gHasil])toast(GPESAN[gHasil]);masuk(true)}
 else{setMode('login');lock(gHasil==='hapus'?'Masuk kembali untuk menghapus akun':gHasil==='gagal'||gHasil==='batal'?GPESAN[gHasil]:'');if(gHasil==='masuk'){if(!TOKEN)selesaiGoogle()}else if(gHasil&&gHasil!=='gagal'&&gHasil!=='batal'&&GPESAN[gHasil])toast(GPESAN[gHasil])}
 if('serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
