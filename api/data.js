@@ -3,7 +3,7 @@ import { COLS as NAMES, guard, loadData, changeData } from './_lib.js';
 const COLS = new Set(NAMES);
 const ID = /^[A-Za-z0-9_-]{1,40}$/;
 
-// GET  /api/data                     -> { akun, tx, hutang, rutin, atur }
+// GET  /api/data                     -> { akun, tx, hutang, rutin, atur, paket }
 // POST /api/data { ops:[{col,id,obj}] } -> obj=null deletes; returns the saved state
 export default async function handler(req, res) {
   const u = guard(req, res); if (!u) return;

@@ -14,7 +14,7 @@ const HR=['Min','Sen','Sel','Rab','Kam','Jum','Sab'],HARI=['Minggu','Senin','Sel
 const tglS=s=>{const d=dt(s);return d.getDate()+' '+BLN[d.getMonth()]+(d.getFullYear()===new Date().getFullYear()?'':' '+d.getFullYear())};
 const BASE={out:['Makan','Jajan','Transport','Pulsa & data','Belanja','Cicilan','Lainnya'],in:['Gaji','Uang mingguan','Kiriman','Lainnya'],mv:[]};
 const QUICK=[10000,20000,50000,100000];
-const COLS=['akun','tx','hutang','rutin','atur'];
+const COLS=['akun','tx','hutang','rutin','atur','paket'];
 const LK='bukuUang.v1';
 const ls={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}},del(k){try{localStorage.removeItem(k)}catch(e){}}};
 const IC={out:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M7 17 17 7M9 7h8v8"/></svg>',in:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M17 7 7 17M15 17H7V9"/></svg>'};
@@ -86,11 +86,11 @@ function formProfil(){const f=(S.atur.profil||{}).foto;
       fotoCache[id]=image;put('atur','profil',{foto:id});if(f)buangFoto([f]);tutup();toast('Foto profil terpasang')}
     catch(err){L.style.pointerEvents='';L.querySelector('span').textContent='Pilih foto';toast('Gagal. Cek internet, lalu coba lagi')}})}
 $('meAv').addEventListener('click',()=>{if(ME)formProfil()});
-function render(){renderProfil();hitungBayar();renderHome();renderStat();renderHut();renderAkun();renderSelects();check()}
+function render(){renderProfil();hitungBayar();renderHome();renderStat();renderHut();renderPaket();renderAkun();renderSelects();check()}
 const thumb=f=>`<button type="button" class="tb" data-foto="${esc(f)}" aria-label="Lihat foto"><img data-m="${esc(f)}" alt=""${fotoCache[f]?` src="${fotoCache[f]}"`:''}></button>`;
 function txRow(id,t){
   const cls=t.jenis,sign=t.jenis==='in'?'+':t.jenis==='out'?'−':'';
-  const dompet=t.jenis==='mv'?nm(t.dari)+' → '+nm(t.ke):nm(t.jenis==='in'?t.ke:t.dari);
+  const dompet=t.jenis==='mv'?nm(t.dari)+' → '+nm(t.ke):t.talang?'Dibayar '+t.talang:nm(t.jenis==='in'?t.ke:t.dari);
   const kat=t.jenis==='mv'?'Pindah uang':(t.kat||'Lainnya'),judul=t.ket||kat,kode=t.kode||t.resi;
   return `<div class="it"><div class="ic ${cls}">${t.jenis==='mv'?'⇄':IC[t.jenis]}</div><button class="t" data-edit="${esc(id)}"><div>${esc(judul)}</div><small>${esc((t.cek&&t.tgl!==today()?tglS(t.tgl)+' · ':'')+(judul===kat?dompet:kat+' · '+dompet))}</small></button>${t.foto?`<button class="x ph" data-foto="${esc(t.foto)}" aria-label="Lihat foto">${IMG}</button>`:''}<span class="n ${t.jml?cls:'mv'}">${t.jml?sign+rp(t.jml):'Rp ?'}</span>
   ${(t.album||[]).length?`<div class="pics" style="--n:${t.album.length}">${t.album.map(f=>thumb(f)).join('')}</div>`:''}
@@ -142,7 +142,7 @@ const FIL={semua:['Semua',()=>1],cek:['Perlu dicek',t=>t.cek],kode:['Ada kode',t
 function renderRiw(){
   $('fil').innerHTML=Object.entries(FIL).map(([k,[n]])=>`<button class="pill${k===filt?' on':''}" data-fil="${k}">${n}</button>`).join('')+(hariF?`<button class="pill on" data-hari="">${tglS(hariF)} ×</button>`:'');
   const q=$('q').value.trim().toLowerCase(),qd=/^(rp)?[\d.\s]+$/i.test(q)?q.replace(/\D/g,''):'',luas=q||filt!=='semua';
-  const L=txList().filter(([,t])=>FIL[filt][1](t)&&(!hariF||t.tgl===hariF)&&(luas||(t.tgl||'').startsWith(cur))&&(!q||[t.kode,t.resi,t.ket,t.kat,t.sumber,nm(t.dari||t.ke)].some(x=>String(x||'').toLowerCase().includes(q))||(qd&&String(t.jml).startsWith(qd))));
+  const L=txList().filter(([,t])=>FIL[filt][1](t)&&(!hariF||t.tgl===hariF)&&(luas||(t.tgl||'').startsWith(cur))&&(!q||[t.kode,t.resi,t.ket,t.kat,t.sumber,t.talang||nm(t.dari||t.ke)].some(x=>String(x||'').toLowerCase().includes(q))||(qd&&String(t.jml).startsWith(qd))));
   $('riwT').textContent=luas?'Hasil':'Riwayat';
   const o=L.reduce((s,[,t])=>s+(t.jenis==='out'?n0(t.jml):0),0);$('allN').textContent=L.length+' catatan'+(luas&&o?' · keluar '+rp(o):'');
   let h=L.length?daftar(L.slice(0,showN)):`<p class="empty">${luas||hariF?'Tidak ada yang cocok':'Belum ada catatan'}</p>`;
@@ -158,6 +158,7 @@ function renderHut(){
   const all=list.reduce((s,[,d])=>s+n0(d.jml),0),ss=list.reduce((s,[id,d])=>s+sisa(id,d),0),perA={};
   for(const[id,d]of list)if(sisa(id,d))perA[d.app]=(perA[d.app]||0)+sisa(id,d);
   let h=`<div class="card dhero"><div class="lab">${aku?'Sisa hutang':'Belum dikembalikan'}</div><b>${rp(ss)}</b><small>${Object.entries(perA).map(([a,n])=>esc(a)+' '+rp(n)).join(' · ')||'Semua lunas'}</small><div class="prog"><i style="width:${all?(all-ss)/all*100:0}%"></i></div><small>${rp(all-ss)} dari ${rp(all)} sudah dibayar</small></div>`;
+  if(aku)for(const a of new Set(list.filter(([,d])=>d.paket).map(([,d])=>d.app))){const L=hutKe(a);if(L.length>1)h+=`<button type="button" class="save" data-psemua="${esc(a)}">Bayar semua ke ${esc(a)} ${rp(L.reduce((s,x)=>s+sisa(...x),0))}</button>`}
   for(const[id,d]of list){const s=sisa(id,d),x=d.tgl?dt(d.tgl):null,soon=s&&d.tgl&&(dt(d.tgl)-dt(today()))/864e5<=7;
     h+=`<div class="debt${s?'':' paid'}${soon?' soon':''}"><div class="d">${x?x.getDate()+`<small>${BLN[x.getMonth()]}</small>`:'–'}</div>
     <button class="t" data-hut="${esc(id)}"><div>${esc(d.app)}</div><small>${esc(d.ket?d.ket+' · ':'')}${s?tempo(d):'Lunas'}${d.cek?' · cek tanggalnya':''}</small></button>
@@ -177,9 +178,65 @@ function renderSelects(){
   for(const s of['from','to']){const el=$(s),v=el.value;el.innerHTML=optAkun(v)}
   if(type==='mv'&&$('to').value===$('from').value)for(const x of $('to').options)if(x.value!==$('from').value){$('to').value=x.value;break}}
 
+/* ---------- paket COD ---------- */
+// Paket belum menyentuh saldo. Begitu sampai: jadi pengeluaran, dan kalau dibayar orang lain sekaligus jadi hutang.
+const PKI='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3 4 7v10l8 4 8-4V7zM4 7l8 4 8-4M12 11v10"/></svg>';
+const rentang=(a,b)=>!a?'':!b||a===b?tglS(a):a.slice(0,7)===b.slice(0,7)?dt(a).getDate()+'–'+tglS(b):tglS(a)+' – '+tglS(b);
+const pakJalan=()=>Object.entries(S.paket).filter(([,p])=>!p.sampai).sort((a,b)=>(a[1].est1||'9').localeCompare(b[1].est1||'9')||(a[1].ts||0)-(b[1].ts||0));
+const pakSampai=()=>Object.entries(S.paket).filter(([,p])=>p.sampai).sort((a,b)=>b[1].sampai.localeCompare(a[1].sampai)||(b[1].ts||0)-(a[1].ts||0));
+const telat=p=>!p.sampai&&p.est2?Math.round((dt(today())-dt(p.est2))/864e5):0;
+const pakJml=p=>n0((S.tx[p.tx]||p).jml);
+const pakBayar=p=>{const t=S.tx[p.tx];return p.talang||(t&&t.dari?nm(t.dari):'')};
+function pakRow(id,p){const k=telat(p),s=p.sampai?`Sampai ${tglS(p.sampai)}${pakBayar(p)?' · dibayar '+pakBayar(p):''}`:k>0?`Telat ${k} hari dari perkiraan`:p.est1?'Tiba '+rentang(p.est1,p.est2):'Perkiraan tiba belum diisi';
+  return `<div class="it"><div class="ic pk">${PKI}</div><button class="t" data-pak="${esc(id)}"><div>${esc(p.nama)}</div><small${k>0?' class="telat"':''}>${esc(s)}</small></button><span class="n mv">${pakJml(p)?rp(pakJml(p)):'Rp ?'}</span>${p.sampai?'':`<div class="cekb"><button class="mini g" data-psampai="${esc(id)}">Sudah sampai</button></div>`}</div>`}
+function renderPaket(){const J=pakJalan(),D=pakSampai();
+  $('pakHome').innerHTML=J.length||D.length?`<div class="sec"><b>Paket COD</b><button type="button" data-go="paket">Lihat semua</button></div>`+J.slice(0,3).map(x=>pakRow(...x)).join(''):'';
+  $('pakBox').innerHTML=(J.length?'<div class="tgl">Di jalan</div>'+J.map(x=>pakRow(...x)).join(''):'')+(D.length?'<div class="tgl">Sudah sampai</div>'+D.map(x=>pakRow(...x)).join(''):'')||'<p class="empty">Belum ada paket</p>'}
+const inTgl=(n,v,l)=>`<input type="date" name="${n}" value="${esc(v||'')}" aria-label="${l}">`;
+function formPaket(id,isi){const p=id?S.paket[id]:null,q=p||isi||{};if(id&&!p)return;if(p&&p.sampai)return infoPaket(id);
+  dlg(p?'Ubah paket':'Paket COD',(p?'':$('fotoForm').innerHTML.replace(/fotoIn/g,'paketIn').replace('Foto struk','Foto pesanan'))
+    +F('Barang',inp('nama',q.nama,'Sepatu, casing HP','required maxlength="60"'))+F('Harga yang dibayar',inRp('jml',q.jml))+F('Dipesan',inTgl('pesan',q.pesan||today(),'Tanggal pesan'))
+    +`<div class="row"><label class="f">Perkiraan tiba${inTgl('est1',q.est1,'Perkiraan tiba paling cepat')}</label><label class="f">Sampai tanggal${inTgl('est2',q.est2,'Perkiraan tiba paling lambat')}</label></div>`
+    +F('Kode pesanan atau resi',inp('kode',q.kode||q.resi,'','maxlength="40" autocapitalize="characters"'))+(p?.foto?`<button type="button" class="pill more" data-foto="${esc(p.foto)}">Lihat foto</button>`:'')+simpan()+(p?hapusB():''),
+    v=>{const nama=v.nama.trim(),kode=v.kode.trim().toUpperCase(),a=v.est1||v.est2,b=v.est2||v.est1;if(!nama)return'Isi nama barangnya';if(a&&a>b)return'Tanggal perkiraan terbalik';if(a&&v.pesan&&b<v.pesan)return'Perkiraan tiba lebih awal dari tanggal pesan';
+      const lama=q.kode||q.resi||'';if(kode&&kode!==lama&&(Object.entries(S.paket).some(([k,x])=>k!==id&&(x.kode===kode||x.resi===kode))||kodeSama(kode,'out')))return'Kode ini sudah pernah dicatat';
+      const x={...(p||{ts:Date.now()}),nama,jml:digit(v.jml),pesan:v.pesan||today(),est1:a,est2:b};
+      if(kode!==lama){if(q.kode||!q.resi)x.kode=kode;else x.resi=kode}for(const k of['kode','resi'])if(!x[k])delete x[k];
+      put('paket',id||'p'+uid(),x);if(!p)go('home');toast('Tersimpan')});
+  dHapus=()=>{del('paket',id);toast('Paket dihapus',()=>put('paket',id,p));if(p.foto)setTimeout(()=>{if(!S.paket[id])buangFoto([p.foto])},9000)}}
+function infoPaket(id){const p=S.paket[id],b=(k,v)=>v?`<div class="ln"><span class="t">${k}</span><b>${esc(v)}</b></div>`:'',d=S.hutang[p.hut];
+  dlg(p.nama,b('Harga',rp(pakJml(p)))+b('Dipesan',p.pesan&&tglS(p.pesan))+b('Perkiraan tiba',rentang(p.est1,p.est2))+b('Sampai',tglS(p.sampai))+b('Dibayar',pakBayar(p))+(d?b('Hutang ke '+d.app,sisa(p.hut,d)?'Sisa '+rp(sisa(p.hut,d)):'Lunas'):'')
+    +(p.kode||p.resi?`<button type="button" class="kd" data-salin="${esc(p.kode||p.resi)}"><b>${esc(p.kode||p.resi)}</b><i>Salin</i></button>`:'')+(p.foto?`<button type="button" class="pill more" data-foto="${esc(p.foto)}">Lihat foto</button>`:'')
+    +(d&&sisa(p.hut,d)?`<button type="button" class="save" data-pay="${esc(p.hut)}">Bayar hutang</button>`:'')+hapusB('Batalkan, belum sampai'),()=>{});
+  dHapus=()=>{if(d&&dibayar(p.hut,d))return toast('Hutangnya sudah dibayar. Batalkan pembayarannya dulu');
+    const o=[{col:'paket',id,obj:belumSampai(p)}],u=[{col:'paket',id,obj:p}];if(S.tx[p.tx]){o.push({col:'tx',id:p.tx,obj:null});u.push({col:'tx',id:p.tx,obj:S.tx[p.tx]})}if(d){o.push({col:'hutang',id:p.hut,obj:null});u.push({col:'hutang',id:p.hut,obj:d})}
+    ops(o);toast('Paket kembali di jalan',()=>ops(u))}}
+function belumSampai(p){const x={...p};for(const k of['sampai','tx','hut','talang'])delete x[k];return x}
+const orang=()=>{const L=['Kakak'];for(const p of Object.values(S.paket))if(p.talang&&!L.some(x=>x.toLowerCase()===p.talang.toLowerCase()))L.push(p.talang);return L};
+function formSampai(id){const p=S.paket[id];if(!p||p.sampai)return;siapAkun();
+  const v0=ls.get('bukuUang.akun.paket',''),o=[...akunSorted().map(([k,a])=>['a|'+k,a.nama]),...orang().map(n=>['o|'+n,n+' (jadi hutangku)']),['baru','Orang lain (jadi hutangku)']];
+  dlg(p.nama+' sampai',F('Harga yang dibayar',inRp('jml',p.jml))+F('Dibayar pakai',pilih('b',o,o.some(([k])=>k===v0)?v0:'a|'+terakhir('out')))+`<div id="pNm" hidden>${F('Nama orangnya',inp('nm','','Ibu, Andi','maxlength="40"'))}</div>`+F('Tanggal sampai',inTgl('tgl',today(),'Tanggal sampai'))+simpan('Sudah sampai'),
+    v=>{const n=digit(v.jml),tgl=v.tgl||today();if(!n)return'Isi harganya';let siapa='';
+      if(v.b==='baru'){siapa=v.nm.trim();if(!siapa)return'Isi nama orangnya';siapa=orang().find(x=>x.toLowerCase()===siapa.toLowerCase())||siapa}else if(v.b[0]==='o')siapa=v.b.slice(2);
+      const tx=uid(),t={jenis:'out',jml:n,tgl,kat:'Belanja',ket:p.nama,paket:id,ts:Date.now()},x={...p,jml:n,sampai:tgl,tx},L=[];for(const k of['kode','resi','sumber','foto'])if(p[k])t[k]=p[k];
+      if(siapa){x.hut='h'+uid();x.talang=t.talang=siapa;
+        // "pokok": belanjanya sudah dihitung sekarang, jadi saat hutang dibayar hanya saldo yang berkurang.
+        const d={app:siapa,jml:n,tgl:'',ket:p.nama,pokok:true,paket:id,ts:Date.now()};L.push({col:'hutang',id:x.hut,obj:d})}
+      else t.dari=v.b.slice(2);
+      const batal=[{col:'paket',id,obj:p},{col:'tx',id:tx,obj:null},...(siapa?[{col:'hutang',id:x.hut,obj:null}]:[])];
+      ls.set('bukuUang.akun.paket',siapa?'o|'+siapa:v.b);ops([{col:'tx',id:tx,obj:t},...L,{col:'paket',id,obj:x}]);toast(siapa?`Hutang ke ${siapa} ${rp(n)}`:'Tercatat '+rp(n),()=>ops(batal))})}
+$('dF').addEventListener('change',e=>{if(e.target.name==='b'&&$('pNm')){$('pNm').hidden=e.target.value!=='baru'}else if(e.target.classList.contains('paketIn')){const fs=[...e.target.files];if(fs.length){tutup();prosesFoto(fs,true)}}});
+// Lunasi beberapa hutang ke orang yang sama sekaligus, dari yang paling lama. Boleh sebagian.
+const hutKe=app=>hutangArah('aku').filter(([id,d])=>d.app.toLowerCase()===app.toLowerCase()&&sisa(id,d)>0).sort((a,b)=>(a[1].tgl||'').localeCompare(b[1].tgl||'')||(a[1].ts||0)-(b[1].ts||0)||a[0].localeCompare(b[0]));
+function formBayarSemua(app){const L=hutKe(app),tot=L.reduce((s,x)=>s+sisa(...x),0);if(!tot)return;
+  dlg('Bayar '+app,F('Jumlah',inRp('n',tot))+F('Bayar pakai',`<select name="akun">${optAkun(terakhir('out'))}</select>`)+F('Tanggal',inTgl('tgl',today(),'Tanggal bayar'))+simpan('Bayar'),
+    v=>{let n=digit(v.n);const bayar=n;if(!n)return'Isi jumlahnya';if(n>tot)return'Lebih besar dari sisa '+rp(tot);if(!v.akun)return'Pilih dompetnya';const o=[];
+      for(const[id,d]of L){const k=Math.min(n,sisa(id,d));if(!k)break;n-=k;const t={jenis:'out',jml:k,tgl:v.tgl||today(),dari:v.akun,kat:'Cicilan',ket:d.app+(d.ket?' – '+d.ket:''),hut:id,ts:Date.now()+o.length};if(d.pokok)t.netral=true;o.push({col:'tx',id:uid()+o.length,obj:t})}
+      ops(o);toast(bayar===tot?'Lunas':'Tercatat, sisa '+rp(tot-bayar),()=>ops(o.map(x=>({...x,obj:null}))))})}
+
 /* ---------- navigasi ---------- */
-function go(v){for(const k of['home','stat','hut','akun'])$('v-'+k).hidden=k!==v;
-  for(const b of document.querySelectorAll('nav [data-v]'))b.classList.toggle('on',b.dataset.v===v);scrollTo(0,0)}
+function go(v){for(const k of['home','stat','hut','akun','paket'])$('v-'+k).hidden=k!==v;
+  for(const b of document.querySelectorAll('nav [data-v]'))b.classList.toggle('on',b.dataset.v===(v==='paket'?'home':v));scrollTo(0,0)}
 document.querySelector('nav').addEventListener('click',e=>{const b=e.target.closest('[data-v]');if(b)go(b.dataset.v)});
 const setPer=(p,c)=>{per=p;cur=c;hariF='';showN=30;for(const b of $('perSeg').children)b.classList.toggle('on',b.dataset.p===p);renderStat()};
 $('perSeg').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setPer(b.dataset.p,b.dataset.p==='tahun'?cur.slice(0,4):cur.length===4?(cur===today().slice(0,4)?today().slice(0,7):cur+'-01'):cur)});
@@ -198,9 +255,9 @@ function setType(t,k){type=t;for(const b of $('seg').children)b.classList.toggle
 function check(){$('save').disabled=!(!naik&&amount>0&&$('from').value&&(type!=='mv'||($('to').value&&$('to').value!==$('from').value)))}
 function setAmt(n){amount=Math.max(0,Math.round(n));$('amt').value=amount?ang(amount):'';check()}
 function openAdd(id){
-  const t=id?S.tx[id]:null;if(id&&!t)return;
+  const t=id?S.tx[id]:null;if(id&&!t)return;if(t?.talang&&S.paket[t.paket])return infoPaket(t.paket);
   siapAkun();
-  editId=id||null;foto=t?.foto||null;$('fotoForm').hidden=!!t;$('addT').textContent=t?'Ubah':'Catat';$('lain').open=!!(t&&(t.kode||t.resi||t.tgl!==today()));$('delB').hidden=!t;$('seg').hidden=!!(t&&(t.hut||t.netral));
+  editId=id||null;foto=t?.foto||null;$('fotoForm').hidden=!!t;$('addT').textContent=t?'Ubah':'Catat';$('lain').open=!!(t&&(t.kode||t.resi||t.tgl!==today()));$('delB').hidden=!t;$('seg').hidden=!!(t&&(t.hut||t.netral||t.paket));$('segP').hidden=!!t;$('seg').classList.toggle('tiga',!!t);
   setType(t?t.jenis:'out',t?.kat);setAmt(t?n0(t.jml):0);
   $('from').value=t?(t.jenis==='in'?t.ke:t.dari)||'':terakhir('out');if(t?.jenis==='mv')$('to').value=t.ke;
   $('tgl').value=t?t.tgl:today();$('note').value=t?.ket||'';$('kode').value=t?.kode||'';$('kodeC').hidden=!t?.kode;
@@ -222,7 +279,7 @@ $('alb').addEventListener('change',async e=>{const fs=[...e.target.files].slice(
   naik=0;gambarAlbum();check()});
 $('addB').addEventListener('click',()=>openAdd());$('addX').addEventListener('click',closeAdd);
 $('addOv').addEventListener('click',e=>{if(e.target.id==='addOv')closeAdd()});
-$('seg').addEventListener('click',e=>{const b=e.target.closest('button');if(b){setType(b.dataset.t);if(!editId){$('from').value=terakhir(b.dataset.t);renderSelects();check()}}});
+$('seg').addEventListener('click',e=>{const b=e.target.closest('button');if(b?.dataset.t==='paket'){const isi={jml:amount,nama:$('note').value.trim()};closeAdd();return formPaket(null,isi)}if(b){setType(b.dataset.t);if(!editId){$('from').value=terakhir(b.dataset.t);renderSelects();check()}}});
 $('amt').addEventListener('input',e=>setAmt(digit(e.target.value)));
 $('quick').innerHTML=QUICK.map(n=>`<button type="button" class="pill" data-q="${n}">+${n/1000}rb</button>`).join('');
 $('quick').addEventListener('click',e=>{const b=e.target.closest('[data-q]');if(b){setAmt(amount+ +b.dataset.q)}});
@@ -242,7 +299,8 @@ $('form').addEventListener('submit',e=>{e.preventDefault();if($('save').disabled
 $('delB').addEventListener('click',()=>{const id=editId;closeAdd();hapusTx(id)});
 function hapusTx(id){const o=[{col:'tx',id,obj:null}],b=[{col:'tx',id,obj:S.tx[id]}];
   for(const[h,d]of Object.entries(S.hutang))if(d.txId===id){const x={...d,lunas:false};delete x.txId;o.push({col:'hutang',id:h,obj:x});b.push({col:'hutang',id:h,obj:d})}
-  const t=S.tx[id],f=[...(t.album||[]),t.foto].filter(Boolean);ops(o);toast('Dihapus',()=>ops(b));
+  for(const[h,p]of Object.entries(S.paket))if(p.tx===id){o.push({col:'paket',id:h,obj:belumSampai(p)});b.push({col:'paket',id:h,obj:p})}
+  const t=S.tx[id],f=[...(t.album||[]),t.paket?'':t.foto].filter(Boolean);ops(o);toast('Dihapus',()=>ops(b));
   // Fotonya baru dibuang setelah kesempatan membatalkan lewat.
   if(f.length)setTimeout(()=>{if(!S.tx[id])buangFoto(f)},9000)}
 async function salin(k){try{await navigator.clipboard.writeText(k);toast('Kode disalin')}catch(e){toast(k)}}
@@ -316,7 +374,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
   if(d.edit)openAdd(d.edit);else if(d.foto)openFoto(d.foto);else if(d.salin)salin(d.salin);
   else if(d.ok){const t={...S.tx[d.ok]};delete t.cek;put('tx',d.ok,t)}
   else if(d.rutin)catatRutin(d.rutin,d.x);else if(d.lewat)catatRutin(d.lewat,d.x,1);
-  else if(d.pay)formBayar(d.pay);else if(d.hut)formHutang(d.hut);else if(d.bbayar)batalBayar(d.bbayar);
+  else if(d.pay)formBayar(d.pay);else if(d.pak)formPaket(d.pak);else if(d.psampai)formSampai(d.psampai);else if('pbaru'in d)formPaket();else if(d.psemua)formBayarSemua(d.psemua);else if(d.hut)formHutang(d.hut);else if(d.bbayar)batalBayar(d.bbayar);
   else if(d.go)go(d.go);else if('mulai'in d)formMulai();else if('semua'in d){filt='semua';hariF='';renderRiw();go('stat');$('fil').scrollIntoView({block:'center'})}
   else if(d.fil){filt=d.fil;hariF='';showN=30;renderRiw()}else if(b.id==='moreB'){showN+=30;renderRiw()}
   else if('hari'in d){hariF=d.hari;filt='semua';renderRiw();if(hariF)$('fil').scrollIntoView({block:'start',behavior:'smooth'})}else if(d.bln)setPer('bulan',d.bln);
@@ -357,18 +415,18 @@ async function ocr(im,lapor){tessP=tessP||muat('https://cdn.jsdelivr.net/npm/tes
   const r=await lihat('6');if(r.yakin&&r.total&&r.akun&&r.kode)return r;
   const r2=await lihat('3'),[A,B]=(!r.yakin&&r2.yakin)||(!r.total&&r2.total)?[r2,r]:[r,r2];
   const h={...A};for(const k of['kode','resi','tanggal','akun','sumber'])if(!h[k]&&!(k==='akun'&&B.paylater))h[k]=B[k];
-  h.paylater=A.paylater||B.paylater;if(h.paylater)h.akun=null;return h}
+  h.paylater=A.paylater||B.paylater;h.cod=A.cod||B.cod;h.diterima=A.diterima||B.diterima;h.estimasi=A.estimasi||B.estimasi;if(h.paylater)h.akun=null;return h}
 async function baca(im,image,lapor){
   if(sampler)try{lapor('Membaca foto…');
     const r=await api('/api/scan',{method:'POST',body:JSON.stringify({image,hariIni:today(),keluar:kats('out'),masuk:kats('in'),akun:akunSorted().map(([id,a])=>({id,nama:a.nama}))})},45000),s=x=>typeof x==='string'?x.trim():'';
     const total=Math.max(0,Math.round(Number(r.total)||0));if(!total&&!r.kode)throw 0;
-    return{total,yakin:total>0,jenis:r.jenis==='in'?'in':'out',tanggal:/^\d{4}-\d\d-\d\d$/.test(r.tanggal)&&r.tanggal<=today()?r.tanggal:null,toko:s(r.toko),sumber:s(r.sumber).slice(0,20),kode:s(r.kode).toUpperCase().slice(0,40),resi:s(r.resi).slice(0,40),paylater:r.paylater===true,akun:s(r.akun),kategori:s(r.kategori),catatan:s(r.catatan)||s(r.toko)}
+    return{total,yakin:total>0,jenis:r.jenis==='in'?'in':'out',tanggal:/^\d{4}-\d\d-\d\d$/.test(r.tanggal)&&r.tanggal<=today()?r.tanggal:null,toko:s(r.toko),sumber:s(r.sumber).slice(0,20),kode:s(r.kode).toUpperCase().slice(0,40),resi:s(r.resi).slice(0,40),paylater:r.paylater===true,cod:r.cod===true,diterima:r.diterima===true,estimasi:Array.isArray(r.estimasi)&&r.estimasi.length===2&&r.estimasi.every(x=>/^\d{4}-\d\d-\d\d$/.test(x))?[...r.estimasi].sort():null,akun:s(r.akun),kategori:s(r.kategori),catatan:s(r.catatan)||s(r.toko)}
   }catch(e){if(e.code==='login')throw e}
   return ocr(im,lapor)}
 // Akun buatan sendiri punya id acak, jadi dicocokkan juga lewat namanya.
 function cariAkun(k){if(!k)return'';if(S.akun[k])return k;const f=x=>x.toLowerCase().replace(/[^a-z0-9]/g,''),n=f(k);
   const a=akunSorted().find(([,a])=>{const m=f(a.nama);return m===n||m.includes(n)||(n==='cash'&&/tunai|dompet/.test(m))});return a?a[0]:''}
-async function satuFoto(f,lapor){
+async function satuFoto(f,lapor,paksa){
   lapor('Membuka foto…');const im=await buka(f),image=kecil(im);let r=null,id=null;
   const naik=api('/api/media',{method:'POST',body:JSON.stringify({image})},60000).then(x=>x.id,()=>null);
   try{r=await baca(im,image,lapor)}catch(e){r=null}
@@ -380,6 +438,13 @@ async function satuFoto(f,lapor){
   if(ada){const[k,t]=ada;if(t.jml||!r.total||r.paylater){buang();return{st:'dobel',id:k}}
     // Kode sudah ada tapi jumlahnya kosong (misalnya dari label paket): lengkapi catatan itu.
     const y={...t,jml:r.total,tgl:r.tanggal||t.tgl,resi:t.resi||r.resi};if(!y.resi)delete y.resi;if(!t.foto&&id)y.foto=id;else buang();put('tx',k,y);return{st:r.yakin?'ok':'cek',id:k,t:y}}
+  // Foto pesanan yang paketnya sudah dicatat: kalau sudah diterima, tinggal isi siapa yang bayar.
+  const pk=Object.entries(S.paket).find(([,p])=>(r.kode&&p.kode===r.kode)||(r.resi&&p.resi===r.resi));
+  if(pk){const[k,p]=pk;buang();if(p.sampai)return{st:'pdobel',id:k};
+    const y={...p};if(!y.jml&&r.total)y.jml=r.total;if(r.estimasi)[y.est1,y.est2]=r.estimasi;for(const x of['kode','resi'])if(!y[x]&&r[x])y[x]=r[x];
+    if(JSON.stringify(y)!==JSON.stringify(p))put('paket',k,y);return{st:r.diterima?'psampai':'pdobel',id:k}}
+  if(paksa||(r.cod&&!r.diterima&&r.jenis==='out'&&!r.paylater)){const k='p'+uid(),[a,b]=r.estimasi||['',''],p={nama:(r.catatan||r.toko||'Paket').slice(0,60),jml:r.total,pesan:r.tanggal||today(),est1:a,est2:b,ts:Date.now()};
+    for(const x of['kode','resi','sumber'])if(r[x])p[x]=r[x];if(id)p.foto=id;put('paket',k,p);return{st:'paket',id:k,lengkap:!!(r.total&&r.yakin&&a),p}}
   const hadaH=r.kode&&Object.keys(S.hutang).find(k=>S.hutang[k].kode===r.kode);if(hadaH){buang();return{st:'dobel'}}
   if(r.paylater&&r.total){const h='h'+uid(),o={app:/shopee/i.test(r.sumber||'')?'SPayLater':'Paylater',jml:r.total,tgl:'',ket:(r.catatan||'').slice(0,80),cek:true};if(r.kode)o.kode=r.kode;if(id)o.foto=id;put('hutang',h,o);return{st:'hutang',id:h}}
   const jenis=r.jenis,ak=cariAkun(r.akun)||terakhir(jenis),x=uid();
@@ -388,21 +453,24 @@ async function satuFoto(f,lapor){
   // Bukan struk (tidak ada jumlah maupun kode): perlakukan sebagai foto kenangan, tampil besar dan bisa ditambah.
   if(id){if(!r.total&&!r.kode&&!r.resi)t.album=[id];else t.foto=id}
   put('tx',x,t);return{st:r.yakin&&r.total?'ok':'cek',id:x,t,tanpaFoto:!id}}
-for(const el of document.querySelectorAll('.fotoIn'))el.addEventListener('change',async e=>{
-  const fs=[...e.target.files];e.target.value='';if(!fs.length)return;
+for(const el of document.querySelectorAll('.fotoIn'))el.addEventListener('change',e=>{const fs=[...e.target.files];e.target.value='';if(fs.length)prosesFoto(fs)});
+async function prosesFoto(fs,paksa){
   closeAdd();go('home');siapAkun();
   const H=[];let ke='';$('shot').setAttribute('aria-busy','true');$('shotM').hidden=false;
   for(let i=0;i<fs.length;i++){ke=fs.length>1?`Foto ${i+1} dari ${fs.length}: `:'';
-    try{H.push(await satuFoto(fs[i],s=>{$('shotM').textContent=ke+s}))}catch(err){H.push({st:'gagal'})}}
+    try{H.push(await satuFoto(fs[i],s=>{$('shotM').textContent=ke+s},paksa))}catch(err){H.push({st:'gagal'})}}
   $('shot').removeAttribute('aria-busy');$('shotM').hidden=true;
   if(H.length===1){const h=H[0];
     if(h.st==='ok')toast(`Tersimpan ${rp(h.t.jml)}${h.tanpaFoto?' tanpa foto':''}`,()=>openAdd(h.id),'Ubah');
     else if(h.st==='cek'){openAdd(h.id);toast(h.t.jml?'Cek jumlahnya':'Isi jumlahnya')}
     else if(h.st==='hutang'){hutV='aku';renderHut();go('hut');formHutang(h.id);toast('Paylater dicatat sebagai hutang')}
+    else if(h.st==='paket'){if(h.lengkap)toast('Paket tersimpan '+rp(h.p.jml),()=>formPaket(h.id),'Ubah');else{formPaket(h.id);toast('Lengkapi datanya')}}
+    else if(h.st==='psampai')formSampai(h.id);
+    else if(h.st==='pdobel')toast('Paket ini sudah dicatat',()=>formPaket(h.id),'Lihat');
     else if(h.st==='dobel')toast('Sudah pernah dicatat',h.id?()=>openAdd(h.id):null,'Lihat');
     else toast('Gagal. Cek internet, lalu coba lagi')}
-  else{const c=k=>H.filter(h=>h.st===k).length;toast([`${c('ok')+c('cek')+c('hutang')} foto tersimpan`,c('cek')?c('cek')+' perlu diisi':'',c('dobel')?c('dobel')+' sudah ada':'',c('gagal')?c('gagal')+' gagal':''].filter(Boolean).join(', '))}
-});
+  else{const c=k=>H.filter(h=>h.st===k).length;toast([`${c('ok')+c('cek')+c('hutang')+c('paket')} foto tersimpan`,c('cek')?c('cek')+' perlu diisi':'',c('dobel')+c('pdobel')+c('psampai')?c('dobel')+c('pdobel')+c('psampai')+' sudah ada':'',c('gagal')?c('gagal')+' gagal':''].filter(Boolean).join(', '))}
+}
 async function scanCheck(){try{sampler=!!(await api('/api/scan')).enabled}catch(e){}}
 // Foto di daftar diambil hanya saat hampir terlihat, sekali per foto.
 const ambilFoto=id=>fotoCache[id]?Promise.resolve(fotoCache[id]):ambilFoto[id]||(ambilFoto[id]=fetch('/api/media?id='+encodeURIComponent(id),{headers:{authorization:'Bearer '+TOKEN}}).then(r=>{if(!r.ok)throw 0;return r.blob()}).then(b=>fotoCache[id]=URL.createObjectURL(b)).finally(()=>{delete ambilFoto[id]}));
@@ -421,11 +489,12 @@ $('xls').addEventListener('click',async()=>{const B=$('xls');B.disabled=true;B.t
       for(const k in s)if(k[0]!=='!'&&s[k].t==='n'&&!s[k].z)s[k].z='#,##0';
       s['!autofilter']={ref:s['!ref']};X.utils.book_append_sheet(w,s,n)};
     const tg=s=>s?{t:'n',v:Date.UTC(+s.slice(0,4),+s.slice(5,7)-1,+s.slice(8,10))/864e5+25569,z:'dd/mm/yyyy'}:'',J={in:'Masuk',out:'Keluar',mv:'Pindah'};
-    tambah('Transaksi',[['Tanggal','Jenis','Kategori','Catatan','Masuk','Keluar','Dipindah','Dari dompet','Ke dompet','Sumber','Kode transaksi','No. resi','Ada foto','Status'],...txList().reverse().map(([,t])=>[tg(t.tgl),J[t.jenis],t.kat||'',t.ket||'',t.jenis==='in'?n0(t.jml):'',t.jenis==='out'?n0(t.jml):'',t.jenis==='mv'?n0(t.jml):'',t.dari?nm(t.dari):'',t.ke?nm(t.ke):'',t.sumber||'',t.kode||'',t.resi||'',t.foto?'Ya':'',t.cek?'Perlu dicek':t.netral?'Pokok pinjaman':''])],[12,9,16,30,13,13,13,14,14,11,24,22,9,15]);
+    tambah('Transaksi',[['Tanggal','Jenis','Kategori','Catatan','Masuk','Keluar','Dipindah','Dari dompet','Ke dompet','Sumber','Kode transaksi','No. resi','Ada foto','Status'],...txList().reverse().map(([,t])=>[tg(t.tgl),J[t.jenis],t.kat||'',t.ket||'',t.jenis==='in'?n0(t.jml):'',t.jenis==='out'?n0(t.jml):'',t.jenis==='mv'?n0(t.jml):'',t.talang?'Dibayar '+t.talang:t.dari?nm(t.dari):'',t.ke?nm(t.ke):'',t.sumber||'',t.kode||'',t.resi||'',t.foto?'Ya':'',t.cek?'Perlu dicek':t.netral?'Pokok pinjaman':''])],[12,9,16,30,13,13,13,14,14,11,24,22,9,15]);
     const bl=[...new Set(Object.values(S.tx).map(t=>(t.tgl||'').slice(0,7)))].filter(Boolean).sort();
     tambah('Ringkasan bulanan',[['Bulan','Masuk','Keluar','Selisih'],...bl.map(m=>{const r=rekap(m);return[BULAN[+m.slice(5)-1]+' '+m.slice(0,4),r.i,r.o,r.i-r.o]})],[18,14,14,14]);
     const s=balances();tambah('Saldo dompet',[['Dompet','Jenis','Saldo awal','Saldo sekarang'],...akunSorted().map(([id,a])=>[a.nama,a.jenis==='titip'?'Titip':'Siap pakai',n0(a.awal),s[id]])],[18,12,14,16]);
     tambah('Hutang',[['Arah','Nama','Catatan','Jatuh tempo','Jumlah','Dibayar','Sisa','Kode transaksi'],...Object.entries(S.hutang).sort((a,b)=>(a[1].tgl||'').localeCompare(b[1].tgl||'')).map(([id,d])=>[d.arah==='mereka'?'Dipinjam orang':'Hutangku',d.app,d.ket||'',tg(d.tgl),n0(d.jml),dibayar(id,d),sisa(id,d),d.kode||''])],[14,18,26,13,13,13,13,22]);
+    tambah('Paket COD',[['Barang','Harga','Dipesan','Perkiraan awal','Perkiraan akhir','Sampai','Dibayar','Kode pesanan','No. resi'],...[...pakJalan(),...pakSampai()].map(([,p])=>[p.nama,pakJml(p),tg(p.pesan),tg(p.est1),tg(p.est2),tg(p.sampai),pakBayar(p),p.kode||'',p.resi||''])],[28,13,12,14,14,12,16,22,22]);
     const nama='Cashlog '+today()+'.xlsx',blob=new Blob([X.write(w,{type:'array',bookType:'xlsx'})],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
     const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=nama;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),6e4);toast('Excel siap')
   }catch(e){toast('Gagal menyiapkan Excel, cek internet')}

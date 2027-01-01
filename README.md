@@ -8,6 +8,7 @@ Pencatat uang pribadi berbentuk web app, dioptimalkan untuk iPhone, di-hosting d
 - Kode transaksi tampil di catatan, bisa disalin dan dicari; kode yang sama tidak tercatat dua kali
 - Offline: catatan antre di HP dan terkirim saat online
 - Transaksi rutin, hutang dan piutang (cicilan, bayar sebagian), kategori sendiri, batas belanja, cocokkan saldo
+- Paket COD: tanggal pesan, perkiraan tiba, tanggal sampai, dan siapa yang bayar; kalau dibayar orang lain otomatis jadi hutang
 - Laporan bulanan dan tahunan, unduh Excel
 - Mode terang dan gelap mengikuti perangkat
 

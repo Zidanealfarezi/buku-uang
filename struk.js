@@ -60,6 +60,26 @@ function bacaTanggal(low,hariIni){
   for(const l of low){const t=satu(l);if(t)return t}
   return null;
 }
+// Perkiraan tiba: "3 - 6 Jan", "30 Des - 2 Jan 2027", "03-01-2027 - 06-01-2027". Tahun yang tidak tertulis diambil yang paling dekat dengan hari ini.
+function bacaEstimasi(low,hariIni){
+  const p2=n=>String(n).padStart(2,'0');
+  const iso=(y,m,d)=>{m=+m;d=+d;if(!(m>=1&&m<=12&&d>=1&&d<=31))return null;
+    if(y){y=+y;return`${y<100?y+2000:y}-${p2(m)}-${p2(d)}`}
+    const kini=Date.parse(hariIni||new Date().toISOString().slice(0,10)),th=new Date(kini).getUTCFullYear();
+    return[th-1,th,th+1].map(t=>`${t}-${p2(m)}-${p2(d)}`).sort((a,b)=>Math.abs(Date.parse(a)-kini)-Math.abs(Date.parse(b)-kini))[0]};
+  const satu=l=>{const o=[];let m;
+    if((m=l.match(/\b(\d{1,2})\s*(?:-|–|—|s\/d|sampai)\s*(\d{1,2})\s+([a-z]{3})[a-z]*\.?,?\s*(20\d{2})?\b/))&&BL[m[3]])return[iso(m[4],BL[m[3]],m[1]),iso(m[4],BL[m[3]],m[2])];
+    for(const x of l.matchAll(/\b(\d{1,2})[/-](\d{1,2})[/-](20\d{2})\b|\b(\d{1,2})\s+([a-z]{3})[a-z]*\.?,?\s*(20\d{2})?\b/g)){
+      const t=x[1]?iso(x[3],x[2],x[1]):BL[x[5]]?iso(x[6],BL[x[5]],x[4]):null;if(t)o.push(t)}
+    return o.length?[o[0],o[1]||o[0]]:null};
+  for(let i=0;i<low.length;i++)if(/estimasi|perkiraan|diperkirakan|garansi tiba|akan (tiba|sampai|diterima)|(tiba|sampai) (pada|tanggal|antara)|estimated|guaranteed|arrive/.test(low[i])){
+    const e=satu(low[i])||(i+1<low.length&&satu(low[i+1]));
+    if(e&&e[0]&&e[1]){
+      // "30 Des - 2 Jan 2027": tahun hanya tertulis di belakang, jadi awalnya dihitung mundur.
+      if(e[0]>e[1]){const y=+e[1].slice(0,4);e[0]=[y,y-1].map(t=>t+e[0].slice(4)).find(t=>t<=e[1])||e[1]}
+      return e}}
+  return null;
+}
 const CAT=[
   [/kredivo|akulaku|dana cicil|dana instan|angsuran|cicilan|adakami|kredifazz/,'Cicilan'],
   [/shopee\s?food|go\s?food|grab\s?food/,'Makan'],
@@ -96,11 +116,13 @@ function parseStruk(text,hariIni){
   const shopee=/shopee|\bspx|spaylater/.test(all)||/^SPXID/.test(resi)||(kode.length===14&&!!tglShopee(kode)&&/[A-Z]/.test(kode));
   const sumber=bayar?bayar[1]:shopee?'Shopee':/tokopedia|^inv\//i.test(all+' '+kode)?'Tokopedia':/tiktok/.test(all)?'TikTok Shop':/lazada/.test(all)?'Lazada':/\bdana\b/.test(all)&&/id transaksi|id dana|dana id/.test(all)?'DANA':/gopay|gojek/.test(all)?'Gojek':'';
   const paylater=/spay\s?later|paylater/.test(all);
+  const cod=/\bcod\b|bayar di ?tempat|cash on delivery/.test(all);
+  const diterima=/pesanan (telah |sudah )?(selesai|diterima|tiba)|paket (telah |sudah )?(diterima|tiba)|telah diterima|\bdelivered\b|order completed/.test(all)||(/penerima/.test(all)&&/\bpengirim\b/.test(all));
   const jenis=/dana masuk|diterima dari|terima dari|uang masuk|top ?up berhasil|kamu menerima|pengembalian dana|refund/.test(all)?'in':'out';
   const akun=paylater?null:bayar?bayar[0]:/shopee\s?pay|\bspay\b/.test(all)?'shopeepay':sumber!=='Shopee'&&/\bdana\b/.test(all)&&!/dana cicil|dana instan/.test(all)?'dana':/\btunai\b|\bcash\b|\bcod\b|bayar di tempat/.test(all)?'cash':null;
   const toko=ke||(bayar?'':sumber)||(lines.find((l,i)=>/[a-z]{3,}/i.test(l)&&!uang(l).length&&!/^\d/.test(l)&&!/rincian|detail|berhasil|selesai|payment|verification|split bill/.test(low[i]))||'').replace(/[^\w &.'-]/g,'').trim().slice(0,40);
   const tanggal=bacaTanggal(low,hariIni)||(shopee&&kode.length===14?tglShopee(kode):null);
-  return {total,yakin,tanggal,toko,sumber,kode,resi,paylater,jenis,akun,kategori:jenis==='in'?'Lainnya':(CAT.find(([r])=>r.test(all))||[,'Lainnya'])[1],catatan:toko};
+  return {total,yakin,tanggal,toko,sumber,kode,resi,paylater,cod,diterima,estimasi:bacaEstimasi(low,hariIni),jenis,akun,kategori:jenis==='in'?'Lainnya':(CAT.find(([r])=>r.test(all))||[,'Lainnya'])[1],catatan:toko};
 }
 root.parseStruk=parseStruk;
 if(typeof module!=='undefined'&&module.exports)module.exports={parseStruk};

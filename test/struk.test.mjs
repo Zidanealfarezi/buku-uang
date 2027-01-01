@@ -40,3 +40,6 @@ RRN AX4U1MMQPAZJ
 Merchant PAN 9360085804966886741
 Customer PAN 9360091830301989854
 Terminal ID A01`),{total:1110,yakin:true,kode:'AX4U1MMQPAZJ',akun:'shopeepay',sumber:'ShopeePay',toko:'IDCLOUDHOST',tanggal:'2026-12-28',kategori:'Lainnya'}));
+test('pesanan COD dengan perkiraan tiba lewat bulan',()=>{const r=p('Rincian Pesanan\nPesanan sedang dikirim\nEstimasi tiba 30 Jan - 2 Feb\nCasing HP\nTotal Pesanan Rp45.000\nMetode Pembayaran COD (Bayar di Tempat)\nSubtotal Pengiriman Rp5.000\nNo. Pesanan 270129AB3CD4EF');has(r,{cod:true,diterima:false,total:45000,kode:'270129AB3CD4EF',tanggal:'2027-01-29'});assert.deepEqual(r.estimasi,['2027-01-30','2027-02-02'])});
+test('perkiraan tiba lewat tahun',()=>{const q=(x,h)=>globalThis.parseStruk(x,h).estimasi;assert.deepEqual(q('Akan tiba 30 Des - 2 Jan','2026-12-28'),['2026-12-30','2027-01-02']);assert.deepEqual(q('Akan tiba 30 Des - 2 Jan 2027','2026-12-28'),['2026-12-30','2027-01-02']);assert.deepEqual(q('Garansi tiba\n3 - 6 Jan','2026-12-30'),['2027-01-03','2027-01-06'])});
+test('pesanan COD yang sudah selesai',()=>has(p('Pesanan Selesai\nTotal Pesanan Rp45.000\nCOD'),{cod:true,diterima:true,estimasi:null}));

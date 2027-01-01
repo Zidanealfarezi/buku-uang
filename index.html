@@ -228,6 +228,8 @@ body:has(.ov.show){overflow:hidden}.sheet{max-height:92dvh;overscroll-behavior:c
 .tb{border:0;padding:0;background:var(--soft);cursor:pointer;overflow:hidden;display:block}.tb img{width:100%;height:100%;object-fit:cover;display:block}
 .pics{display:grid;gap:6px;width:100%;grid-template-columns:repeat(var(--n),minmax(0,1fr))}.pics .tb{height:clamp(110px,34vw,170px);border-radius:16px}
 button.av{border:0;padding:0;overflow:hidden;font-size:16px;cursor:pointer}.av img{width:100%;height:100%;object-fit:cover;display:block}
+#seg{grid-template-columns:repeat(4,minmax(0,1fr))}#seg.tiga{grid-template-columns:repeat(3,minmax(0,1fr))}
+.it .ic.pk{background:var(--lime2);color:var(--green)}.it .mini{flex:none}.it small.telat{color:var(--out)}#dF .row label.f{margin-bottom:0}#dF .fotob{margin-bottom:4px}
 .pf{display:grid;justify-items:center;gap:16px}.pf .av{width:132px;height:132px;font-size:48px;overflow:hidden}.pf .fb{width:100%}
 </style>
 </head>
@@ -250,9 +252,17 @@ button.av{border:0;padding:0;overflow:hidden;font-size:16px;cursor:pointer}.av i
     </div>
     <div class="shot" id="shot"><div class="st" id="shotM" role="status" hidden></div><div class="fotob"><label class="fb g"><input type="file" class="sr fotoIn" accept="image/*" capture="environment"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Foto struk</label><label class="fb"><input type="file" class="sr fotoIn" accept="image/*" multiple><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="15" rx="3"/><circle cx="9" cy="11" r="2"/><path d="m21 16-5-5-9 9"/></svg>Galeri</label></div></div>
     <div id="todo"></div>
+    <div id="pakHome"></div>
     <div class="chips" id="chips"></div>
     <div class="sec"><b>Transaksi terakhir</b><button type="button" data-semua>Lihat semua</button></div>
     <div id="dayList"></div>
+  </section>
+
+  <!-- PAKET COD -->
+  <section id="v-paket" hidden>
+    <div class="sec"><b>Paket COD</b><button type="button" data-go="home">Kembali</button></div>
+    <div id="pakBox"></div>
+    <button type="button" class="save" data-pbaru>+ Paket COD</button>
   </section>
 
   <!-- STATISTIK -->
@@ -301,6 +311,7 @@ button.av{border:0;padding:0;overflow:hidden;font-size:16px;cursor:pointer}.av i
       <button type="button" data-t="out" class="on">Keluar</button>
       <button type="button" data-t="in">Masuk</button>
       <button type="button" data-t="mv">Pindah</button>
+      <button type="button" data-t="paket" id="segP">Paket</button>
     </div>
     <label class="amt"><span>Rp</span><input id="amt" inputmode="numeric" placeholder="0" aria-label="Jumlah"></label>
     <div class="quick" id="quick"></div>

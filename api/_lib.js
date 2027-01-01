@@ -1,7 +1,7 @@
 import { get, put, BlobPreconditionFailedError } from '@vercel/blob';
 import { scryptSync, randomBytes, timingSafeEqual, createHmac, createHash } from 'node:crypto';
 
-export const COLS = ['akun', 'tx', 'hutang', 'rutin', 'atur'];
+export const COLS = ['akun', 'tx', 'hutang', 'rutin', 'atur', 'paket'];
 const EMPTY = Object.fromEntries(COLS.map(c => [c, {}]));
 const USERS = 'bukuuang/users/';
 const dataPath = u => `bukuuang/data/${u}.json`;
