@@ -1,21 +1,22 @@
-# Review: ganti dan lupa password
+# Review: kunci aplikasi (PIN dan sidik jari)
 
-Rencana dan tampilan oleh Antigravity, server oleh Claude Code, review oleh Codex. Percobaan review pertama ditolak filter Codex; percobaan kedua berjalan dalam dua bagian (server dan tampilan).
+Kode dan tes oleh Claude Code, review oleh Codex (satu putaran, dua bagian).
 
-## Temuan Claude Code
-| # | Temuan | Hasil |
+| # | Temuan Codex | Hasil |
 |---|---|---|
-| 1 | Logout (dan ganti password) yang bertepatan dengan penyimpanan menghapus seluruh data akun, foto baru, atau cadangan. Berasal dari fitur hapus akun (PR #5) | Diperbaiki |
-| 2 | Kode pemulihan baru tampil setelah sinkronisasi selesai | Diperbaiki |
-| 3 | Pesan "Akun dibuat" menutupi tombol Salin kode | Diperbaiki |
+| 1 | Lupa PIN pada akun Google bisa menghilangkan catatan yang hanya ada di memori | Diperbaiki: ditahan sampai terkirim |
+| 2 | Tab lama yang ditinggal melewatkan PIN yang baru dipasang | Diperbaiki |
+| 3 | Keluar saat offline tidak mengakhiri sesi di tab lain | Dibiarkan: perilaku lama, bukan dari fitur ini |
+| 4 | Lupa PIN membuang isian tanpa peringatan | Diperbaiki: konfirmasi memperingatkan |
+| 5 | Penanda lupa PIN hilang kalau penyimpanan penuh | Diperbaiki |
+| 6 | Penutup tampilan bisa hilang saat aplikasi masih di latar | Diperbaiki |
+| 7 | Tanda tangan WebAuthn tidak diperiksa | Dibiarkan: pemeriksaan di HP hanya bisa dilewati orang yang bisa mengubah kode atau data aplikasi, dan orang itu sudah melewati kunci |
+| 8 | `inert` tidak dikenal browser lama | Diperbaiki: isi juga disembunyikan |
+| 9 | Jeda hilang saat penyimpanan penuh | Diperbaiki: ukuran data dibuat tetap |
+| 10 | Pemeriksaan tertunda menerima pengaturan lama | Diperbaiki |
+| 11 | Menutup dialog tidak membatalkan perubahan PIN | Diperbaiki |
+| 12 | Hitung mundur macet kalau jam dimundurkan | Diperbaiki |
+| 13 | Sidik jari gagal disimpan tetapi tampak aktif | Diperbaiki |
+| 14 | Safari bisa menolak permintaan sidik jari otomatis | Dibiarkan: tombolnya selalu tersedia, kegagalan otomatis tidak mengganggu |
 
-## Temuan Codex
-| # | Tingkat | Temuan | Hasil |
-|---|---|---|---|
-| 1 | Tinggi | Kabar token akun lain yang terlambat bisa dipakai tab akun ini | Diperbaiki |
-| 2 | Tinggi | Pemulihan harian yang gagal karena sesi berakhir menghilangkan salinan pembatalan sebelumnya | Diperbaiki |
-| 3 | Sedang | Tab lain yang keluar saat password diganti menghapus profil sesi | Diperbaiki |
-| 4 | Sedang | Form lupa password bisa dikirim saat halaman Google disiapkan, sehingga kode baru tidak sempat terlihat | Diperbaiki |
-| 5 | Sedang | Tab lama membuat kode baru tanpa peringatan bahwa kode sebelumnya batal | Diperbaiki |
-| 6 | Rendah | Kartu Keamanan tetap tersembunyi setelah internet kembali | Diperbaiki |
-| 7 | Tinggi | Simpan tanpa `If-Match` kalau Blob menolak ETag hasil bacaannya sendiri; dua perangkat bisa saling menimpa | Dibiarkan. Sudah ada sebelumnya dan disengaja: tanpa itu semua penyimpanan gagal dalam keadaan yang sama |
+Batas yang diterima: data di HP tidak dienkripsi, dan memajukan jam HP melewati jeda salah PIN.

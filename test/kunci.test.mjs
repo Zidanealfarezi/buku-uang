@@ -49,6 +49,7 @@ test('lima kali salah harus menunggu, jedanya bertambah, dan tetap berlaku setel
 test('jam HP yang dimundurkan tidak membuat tunggu lebih lama dari jedanya', async () => {
   const { a, ls, lagi } = await siap(), t = await lagi(); for (let i = 0; i < 5; i++) await salah(t, ls);
   a.jam -= 9 * 864e5; const u = await lagi(); assert.match(u.$('pinM').textContent, /30 detik/);
+  a.jam += 31000; await u.jalankan(1000); assert.equal(u.$('pinI').disabled, false);
 });
 test('percobaan dihitung sebelum PIN diperiksa dan saat penyimpanan penuh', async () => {
   const { ls, lagi } = await siap(), t = await lagi(); ketik(t, '000000'); assert.equal(isi(ls).salah, 1); await sampai(() => t.$('pinI').value === '');
@@ -99,4 +100,28 @@ test('jawaban sidik jari yang terlambat tidak membuka kunci berikutnya', async (
 });
 test('index.html lama tanpa kartu kunci tetap meminta PIN', async () => {
   const { s, ls } = await siap(), t = buka(s, { ls, tanpa: ['pKartu', 'pStatus', 'pinB', 'bioB', 'pinX'] }); await tenang(); assert.equal(terkunci(t), true); await ketik(t, PIN); await sampai(() => !terkunci(t));
+});
+test('PIN yang dipasang di tab lain juga mengunci tab yang sedang ditinggal', async () => {
+  const a = alat(), s = new Server({ akun: AKUN }), ls = new Penyimpanan(), o = { ls, tambahan: a.tambahan }, t1 = buka(s, o), t2 = buka(s, o); await tenang(); await tampil(t2, 'hidden'); await pasang(t1); a.jam += 61000; await tampil(t2, 'visible'); assert.equal(terkunci(t2), true); assert.equal(terkunci(t1), false);
+});
+test('PIN yang selesai diperiksa saat aplikasi sudah ditinggal tidak membuka penutupnya', async () => {
+  const { lagi } = await siap(), t = await lagi(); await ketik(t, PIN); t.dok.visibilityState = 'hidden'; await t.dok.picu('visibilitychange'); await sampai(() => t.$('pinF').hidden); assert.equal(t.$('pinL').hidden, false); await tampil(t, 'visible'); assert.equal(t.$('pinL').hidden, true);
+});
+test('PIN yang diganti di tab lain saat diperiksa tidak diterima', async () => {
+  const { ls, lagi } = await siap(), t = await lagi(); await ketik(t, PIN); ls.setItem(K, JSON.stringify({ ...isi(ls), hash: 'x' })); await sampai(() => /diganti/.test(t.$('pinM').textContent)); assert.equal(terkunci(t), true);
+});
+test('menutup dialog membatalkan perubahan PIN yang sedang diperiksa', async () => {
+  const { ls, t } = await siap(), awal = isi(ls).hash; await t.$('pinX').picu('click'); let p = t.isiDialog({ lama: PIN }); await t.$('dX').picu('click'); await p; assert.ok(ls.getItem(K));
+  await t.$('pinB').picu('click'); p = t.isiDialog({ lama: PIN, baru: '860317', ulang: '860317' }); await t.$('dX').picu('click'); await t.klik({ edit: 'tidak-ada' }); await p; assert.equal(isi(ls).hash, awal);
+});
+test('lupa PIN ditahan selama ada catatan yang hanya ada di memori, dan memperingatkan isian yang belum disimpan', async () => {
+  const tanya = [], { a, s, ls, t } = await siap({ buka: { konfirmasi: x => { tanya.push(x); return false; } } }); s.online = false; ls.penuh = true; await t.catat(500, 'memori'); await tenang(); await t.$('addB').picu('click');
+  await tampil(t, 'hidden'); a.jam += 61000; await tampil(t, 'visible'); await t.$('pinLupa').picu('click'); assert.match(t.$('pinM').textContent, /Sambungkan internet/); assert.equal(tanya.length, 0); assert.ok(ls.getItem('bukuUang.token'));
+  s.online = true; ls.penuh = false; await t.$('pinLupa').picu('click'); await tenang(); await t.$('pinLupa').picu('click'); assert.match(tanya[0], /Isian yang belum disimpan/); assert.equal(Object.values(s.data.budi.tx)[0].ket, 'memori');
+});
+test('ukuran pengaturan PIN tidak bertambah saat salah, jadi jeda tetap tersimpan di penyimpanan penuh', async () => {
+  const { ls, lagi } = await siap(), n = ls.getItem(K).length, t = await lagi(); for (let i = 0; i < 5; i++) { await salah(t, ls); assert.equal(ls.getItem(K).length, n); }
+});
+test('sidik jari yang gagal disimpan tidak ditandai aktif', async () => {
+  const { ls, t } = await siap({ bio: { hasil: () => jawabBio() } }); await tenang(); ls.penuh = true; await t.$('bioB').picu('click'); await tenang(); assert.match(t.$('toastT').textContent, /Belum tersimpan/); assert.match(t.$('bioB').textContent, /^Pakai/);
 });
