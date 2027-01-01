@@ -1,0 +1,81 @@
+// Menjalankan app.js di Node dengan DOM tiruan seperlunya, localStorage bersama antartab, dan server palsu.
+import { readFileSync } from 'node:fs';
+import { setTimeout as tunggu } from 'node:timers/promises';
+import vm from 'node:vm';
+
+const KODE = new vm.Script(readFileSync(process.env.APP_JS || new URL('../../app.js', import.meta.url), 'utf8'), { filename: 'app.js' });
+export const COLS = ['akun', 'tx', 'hutang', 'rutin', 'atur', 'paket'];
+const salin = x => JSON.parse(JSON.stringify(x));
+
+export class Penyimpanan {
+  #m = new Map(); penuh = false; tab = new Set();
+  get length() { return this.#m.size; }
+  key(i) { return [...this.#m.keys()][i] ?? null; }
+  getItem(k) { return this.#m.get(k) ?? null; }
+  setItem(k, v) { if (this.penuh) throw new Error('QuotaExceededError'); this.#m.set(k, String(v)); this.ubah?.(k, String(v)); }
+  removeItem(k) { if (this.#m.delete(k)) this.ubah?.(k, null); }
+  kunci(p) { return [...this.#m.keys()].filter(k => k.startsWith(p)); }
+}
+
+export class Server {
+  constructor(data = {}) { this.data = { budi: isi(data) }; }
+  online = true; permintaan = []; token = new Map([['t-budi', 'budi']]); batas = Infinity; hapus = [];
+  tahan = null; // fungsi async opsional: menahan jawaban
+  async fetch(url, o = {}) {
+    const metode = o.method || 'GET', isiBody = o.body ? JSON.parse(o.body) : null, auth = o.headers?.authorization?.slice(7);
+    const p = { url, metode, body: isiBody, auth }; this.permintaan.push(p);
+    if (!this.online) throw new TypeError('offline');
+    const j = (status, b) => ({ ok: status < 400, status, json: async () => b, blob: async () => b });
+    const jawab = this.#jawab(p, j); if (this.tahan) await this.tahan(p); return jawab;
+  }
+  #jawab({ url, metode, body, auth }, j) {
+    if (url === '/api/auth' && body && body.mode !== 'logout') { const t = 't-' + body.username; this.token.set(t, body.username); this.data[body.username] ??= isi({}); return j(200, { token: t, username: body.username, name: body.username }); }
+    const u = this.token.get(auth); if (!u) return j(401, {});
+    if (url === '/api/auth') { if (body?.mode === 'logout') this.token.delete(auth); return j(200, { ok: true }); }
+    if (url === '/api/scan') return j(200, { enabled: false });
+    if (url.startsWith('/api/media')) { if (metode === 'DELETE') this.hapus.push(decodeURIComponent(url.split('id=')[1])); return j(200, { id: 'foto-baru' }); }
+    if (metode === 'GET') return j(200, salin(this.data[u]));
+    const d = salin(this.data[u]), ukur = x => JSON.stringify(x).length, awal = ukur(d);
+    if (body.ops.length > 200) return j(400, {});
+    for (const x of body.ops) if (x.obj === null) delete d[x.col][x.id]; else d[x.col][x.id] = x.obj;
+    if (ukur(d) > Math.max(this.batas, awal)) return j(413, {});
+    this.data[u] = d; return j(200, salin(d));
+  }
+  kirim() { return this.permintaan.filter(p => p.url === '/api/data' && p.metode === 'POST'); }
+}
+export const isi = d => ({ ...Object.fromEntries(COLS.map(c => [c, {}])), ...salin(d) });
+
+class Elemen {
+  constructor(id = '') { this.id = id; this.dengar = {}; this.dataset = {}; this.style = {}; this.children = []; this.options = []; this.value = ''; this.innerHTML = ''; this.textContent = ''; this.files = []; this.hidden = false;
+    const k = new Set(); this.classList = { add: x => k.add(x), remove: x => k.delete(x), contains: x => k.has(x), toggle: (x, y = !k.has(x)) => (y ? k.add(x) : k.delete(x), y) }; }
+  addEventListener(n, f) { (this.dengar[n] ??= []).push(f); }
+  picu(n, e = {}) { return Promise.all((this.dengar[n] || []).map(f => f({ target: this, preventDefault() {}, ...e }))); }
+  querySelector() { return new Elemen(); } closest() { return null; }
+  setAttribute() {} removeAttribute() {} focus() {} scrollIntoView() {} appendChild() {} remove() {}
+}
+
+export function buka(server, { ls = new Penyimpanan(), masuk = 'budi', jam, kunci = true, konfirmasi = () => true } = {}) {
+  if (masuk && !ls.getItem('bukuUang.token')) { ls.setItem('bukuUang.token', 't-' + masuk); ls.setItem('bukuUang.me', JSON.stringify({ username: masuk, name: masuk })); ls.setItem('bukuUang.baru', String(Date.now())); }
+  const el = {}, $ = id => el[id] ??= new Elemen(id), dok = new Elemen(), jendela = new Elemen(), waktu = [];
+  Object.assign(dok, { getElementById: $, querySelectorAll: () => [], createElement: () => new Elemen(), body: new Elemen(), head: new Elemen(), visibilityState: 'visible' });
+  const D = jam ? class extends Date { constructor(...a) { a.length ? super(...a) : super(jam); } static now() { return +new Date(jam); } } : Date;
+  let nilai = {};
+  const Kosong = class { observe() {} unobserve() {} };
+  const g = { document: dok, localStorage: ls, Date: D, console, AbortSignal, URLSearchParams, URL, crypto: globalThis.crypto,
+    navigator: kunci ? { locks: server.locks ??= locks() } : {}, location: { search: '' }, scrollTo() {}, confirm: konfirmasi, IntersectionObserver: Kosong, MutationObserver: Kosong,
+    FormData: class { *[Symbol.iterator]() { yield* Object.entries(nilai); } },
+    setTimeout: (f, ms) => { const t = { f, ms }; waktu.push(t); return t; }, clearTimeout: t => { const i = waktu.indexOf(t); if (i >= 0) waktu.splice(i, 1); },
+    addEventListener: (...a) => jendela.addEventListener(...a), fetch: (...a) => server.fetch(...a) };
+  const tab = { $, ls, jendela, waktu,
+    klik: dataset => { const b = new Elemen(); b.dataset = dataset; return dok.picu('click', { target: { closest: () => b } }); },
+    isiDialog: v => { nilai = v; return $('dF').picu('submit'); },
+    hapusDialog: () => $('dF').picu('click', { target: { closest: s => s === '[data-dhapus]' } }),
+    catat(jml, ket = '') { $('addB').picu('click'); $('amt').picu('input', { target: { value: String(jml) } }); $('note').value = ket; return $('form').picu('submit'); },
+    jalankan: async ms => { for (const t of [...waktu]) if (t.ms <= ms) { waktu.splice(waktu.indexOf(t), 1); await t.f(); } await tenang(); } };
+  ls.tab.add(tab);
+  ls.ubah = (key, newValue) => { for (const t of ls.tab) if (t !== ls.aktif) queueMicrotask(() => t.jendela.picu('storage', { key, newValue })); };
+  KODE.runInNewContext(g);
+  return tab;
+}
+function locks() { let ekor = Promise.resolve(); return { request: (_, f) => { const p = ekor.then(f); ekor = p.catch(() => {}); return p; } }; }
+export const tenang = () => tunggu(25);

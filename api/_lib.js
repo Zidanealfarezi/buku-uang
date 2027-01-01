@@ -4,6 +4,7 @@ import { scryptSync, randomBytes, timingSafeEqual, createHmac, createHash } from
 export const COLS = ['akun', 'tx', 'hutang', 'rutin', 'atur', 'paket'];
 const EMPTY = Object.fromEntries(COLS.map(c => [c, {}]));
 const USERS = 'bukuuang/users/';
+const userPath = u => USERS + u + '.json';
 const dataPath = u => `bukuuang/data/${u}.json`;
 
 /* A missing file is null. Any other failure throws: treating it as "empty" would let the next save wipe everything. */
@@ -53,12 +54,18 @@ export async function changeData(u, change) {
 /* ---------- users ---------- */
 export const USERNAME = /^[a-z0-9_.]{3,24}$/;
 const hash = (pw, salt) => scryptSync(String(pw), salt, 32).toString('hex');
-export const getUser = u => readJson(USERS + u + '.json');
+async function readUser(username) {
+  const user = await readBlob(userPath(username));
+  if (user && typeof user.data?.salt !== 'string') throw new Error('invalid user file');
+  return user;
+}
+const getUser = async u => (await readUser(u))?.data ?? null;
 
 export async function createUser(username, password, name) {
   if (await getUser(username)) return false;
   const salt = randomBytes(16).toString('hex');
-  try { await writeJson(USERS + username + '.json', { name, salt, hash: hash(password, salt), created: Date.now() }, { overwrite: false }); }
+  const user = { name, salt, hash: hash(password, salt), created: Date.now() };
+  try { await writeJson(userPath(username), user, { overwrite: false }); }
   catch { return false; } // already exists
   // The very first account receives the migrated starting data, if any.
   const first = !(await readJson('bukuuang/meta.json'));
@@ -68,7 +75,7 @@ export async function createUser(username, password, name) {
     try { if (process.env.INITIAL_DATA) init = { ...EMPTY, ...JSON.parse(process.env.INITIAL_DATA) }; } catch {}
     await saveData(username, init);
   }
-  return true;
+  return user;
 }
 export async function checkPassword(username, password) {
   const u = await getUser(username);
@@ -78,26 +85,64 @@ export async function checkPassword(username, password) {
 }
 
 /* ---------- session tokens (HMAC, 60 days) ---------- */
+const SESSION_TTL = 60 * 864e5;
 const KEY = () => createHash('sha256').update('cashlog-session-2:' + (process.env.SESSION_SECRET || process.env.BLOB_READ_WRITE_TOKEN || '')).digest();
+const accountId = user => createHmac('sha256', KEY()).update('cashlog-account:' + user.salt).digest('hex');
 const b64 = s => Buffer.from(s).toString('base64url');
-export function makeToken(u) {
-  const body = b64(JSON.stringify({ u, exp: Date.now() + 60 * 864e5 }));
+export function makeToken(u, user, sid = randomBytes(16).toString('hex')) {
+  const body = b64(JSON.stringify({ u, sid, account: accountId(user), exp: Date.now() + SESSION_TTL }));
   return body + '.' + createHmac('sha256', KEY()).update(body).digest('base64url');
 }
-export function readToken(t) {
-  if (typeof t !== 'string' || !t.includes('.')) return null;
-  const [body, sig] = t.split('.');
+function readToken(t) {
+  const [body, sig, extra] = t.split('.');
+  if (extra !== undefined || !/^[A-Za-z0-9_-]{43}$/.test(sig || '')) return null;
   const want = createHmac('sha256', KEY()).update(body).digest('base64url');
-  if (sig.length !== want.length || !timingSafeEqual(Buffer.from(sig), Buffer.from(want))) return null;
-  try { const p = JSON.parse(Buffer.from(body, 'base64url').toString()); return p.exp > Date.now() && USERNAME.test(p.u) ? p.u : null; }
+  if (!timingSafeEqual(Buffer.from(sig), Buffer.from(want))) return null;
+  try {
+    const p = JSON.parse(Buffer.from(body, 'base64url').toString());
+    return Number.isFinite(p.exp) && p.exp > Date.now() && typeof p.u === 'string' && USERNAME.test(p.u) &&
+      typeof p.sid === 'string' && /^[a-f0-9]{32}$/.test(p.sid) &&
+      typeof p.account === 'string' && /^[a-f0-9]{64}$/.test(p.account) ? p : null;
+  }
   catch { return null; }
 }
 
-/** Returns the signed-in username, or answers 401 and returns null. */
-export function guard(req, res) {
+/** Returns the authenticated session and user, or answers with an error and returns null. */
+export async function guard(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   const h = req.headers.authorization || '';
-  const u = readToken(h.startsWith('Bearer ') ? h.slice(7) : '');
-  if (!u) { res.status(401).json({ error: 'login' }); return null; }
-  return u;
+  const session = typeof h === 'string' && h.startsWith('Bearer ') ? readToken(h.slice(7)) : null;
+  if (session) {
+    try {
+      const user = await getUser(session.u);
+      if (user && session.account === accountId(user) && !(user.revoked?.[session.sid] > Date.now())) {
+        return { ...session, user };
+      }
+    } catch (e) {
+      console.error(e);
+      res.status(503).json({ error: 'simpan' });
+      return null;
+    }
+  }
+  res.status(401).json({ error: 'login' });
+  return null;
+}
+
+export async function revokeSession({ u, sid, account }) {
+  for (let i = 0; ; i++) {
+    const cur = await readUser(u);
+    if (!cur || accountId(cur.data) !== account) return false;
+    const now = Date.now();
+    const revoked = Object.fromEntries(Object.entries(cur.data.revoked || {}).filter(([, exp]) => exp > now));
+    if (revoked[sid]) return true;
+    // A newer token can share this sid. Allow a day for renewals overlapping the write.
+    revoked[sid] = now + SESSION_TTL + 864e5;
+    if (!cur.etag) throw new Error('missing user etag');
+    try {
+      await writeJson(userPath(u), { ...cur.data, revoked }, { etag: cur.etag });
+      return true;
+    } catch (e) {
+      if (!(e instanceof BlobPreconditionFailedError) || i >= 5) throw e;
+    }
+  }
 }

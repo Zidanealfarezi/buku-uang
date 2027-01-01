@@ -8,7 +8,8 @@ const path = (u, id) => `bukuuang/media/${u}/${id}.jpg`;
 // GET    /api/media?id=...              -> the image (only the owner's)
 // DELETE /api/media?id=...
 export default async function handler(req, res) {
-  const u = guard(req, res); if (!u) return;
+  const session = await guard(req, res); if (!session) return;
+  const { u } = session;
   if (req.method === 'POST') {
     const m = typeof req.body?.image === 'string' && req.body.image.match(/^data:image\/(?:jpeg|png|webp);base64,(.+)$/);
     if (!m) return res.status(400).json({ error: 'image' });
