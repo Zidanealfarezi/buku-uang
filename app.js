@@ -58,7 +58,7 @@ function antre(s,pindah=false){const p=pref(s),q=bacaKunci(p),L=ls.get(lama(s),[
 const hanyaMem=()=>[...mem.keys()].some(k=>k.startsWith(pref(sesi)));
 function setSync(t,ok){if(hanyaMem()){t=pesanMem;ok=false}$('sync').textContent=t;$('sync').hidden=!!ok;$('dot').classList.toggle('off',!ok)}
 function simpanToken(s,t){if(TOKEN&&TOKEN!==t)s.mati.add(TOKEN);TOKEN=t;
-  const me=ls.get('bukuUang.me');if(!me||me.username===s.u){try{localStorage.setItem('bukuUang.token',t)}catch(e){}ls.set('bukuUang.baru',Date.now())}}
+  const me=ls.get('bukuUang.me');if(!me)ls.set('bukuUang.me',ME);if(!me||me.username===s.u){try{localStorage.setItem('bukuUang.token',t)}catch(e){}ls.set('bukuUang.baru',Date.now())}}
 function tokenBaru(s,tok){let t='';try{t=localStorage.getItem('bukuUang.token')||''}catch(e){}
   if(t&&t!==tok&&!s.mati.has(t)&&ls.get('bukuUang.me')?.username===s.u)return t;
   return TOKEN&&TOKEN!==tok&&!s.mati.has(TOKEN)?TOKEN:''}
@@ -142,13 +142,13 @@ function ops(list){if(!list.length)return true;
   simpanKunci(pref(s)+'1-'+String(urutan).padStart(16,'0')+'-'+id,{ops:list,foto:[...lepas],hapusSetelah:Date.now()+9000});
   setSync('Menyimpan…',1);render();flush();return true}
 const put=(col,id,obj)=>ops([{col,id,obj}]),del=(col,id)=>put(col,id,null);
-addEventListener('online',()=>TOKEN&&flush());
+addEventListener('online',()=>{if(!TOKEN)return;flush();if(akunSandi===null)muatGoogle()});
 // Tab lain mencatat sesuatu atau menerima data terbaru dari server.
 addEventListener('storage',e=>{if(!e.newValue||!e.key)return;
   if(e.key===TERHAPUS){let u;try{u=JSON.parse(e.newValue)?.u}catch(err){}
     if(u){bersihkanLokalAkun(u,false);if(sesi.u===u)akhiriHapus(sesi,false)}return}
   if(!TOKEN||!sesi.u)return;
-  if(e.key==='bukuUang.token'){if(ls.get('bukuUang.me')?.username===sesi.u&&e.newValue!==TOKEN&&!sesi.mati.has(e.newValue)){sesi.mati.add(TOKEN);TOKEN=e.newValue}return}
+  if(e.key==='bukuUang.token'){const t=tokenBaru(sesi,TOKEN);if(t){sesi.mati.add(TOKEN);TOKEN=t}return} // Kabar bisa terlambat, jadi baca isi terakhir.
   if(e.key===cache(sesi))tampilAntre(sesi,ls.get(e.key));
   else if(e.key.startsWith(pref(sesi))){for(const o of ls.get(e.key)?.ops||[])terapkan(S,o);render();flush()}});
 
@@ -713,7 +713,7 @@ function formGantiPw(){const s=sesi;
       finally{if(s===sesi){b.disabled=x.disabled=false;b.textContent='Simpan password'}}})()})}
 function formBuatKode(){const s=sesi;
   dlg(pulihAt?'Buat kode pemulihan baru':'Buat kode pemulihan',
-    (pulihAt?'<p class="hint">Kode pemulihan lama tidak akan berlaku lagi setelah kode baru dibuat.</p>':'')
+    '<p class="hint">Kalau sudah pernah membuat kode, kode lama tidak berlaku lagi setelah kode baru dibuat.</p>'
     +F('Password Cashlog','<input type="password" name="pw" autocomplete="current-password" maxlength="128" required>')
     +'<button class="save" id="kodeGo">Buat kode</button>',v=>{
     const pw=String(v.pw||'');if(!pw)return'Isi password kamu';
@@ -819,12 +819,12 @@ $('lupaBtn').addEventListener('click',()=>{if(!$('lockGo').disabled)setMode('pul
 $('eye').addEventListener('click',()=>{const t=$('lPass').type==='password';$('lPass').type=$('lPass2').type=t?'text':'password';$('eye').textContent=t?'Tutup':'Lihat'});
 $('gMasuk').addEventListener('click',async()=>{const b=$('gMasuk');if(b.disabled||$('lockGo').disabled)return;
   if([...mem.keys()].some(k=>k.startsWith('bukuUang.op.'))){$('lockMsg').textContent='Ada catatan yang hanya tersimpan di tab ini. Masuk dengan password dulu supaya tidak hilang.';return}
-  b.disabled=true;$('lockMsg').textContent='';
+  b.disabled=$('lockGo').disabled=true;$('lockMsg').textContent='';
   try{const r=await fetch('/api/google',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({mode:'mulai'})});
     const j=await r.json().catch(()=>({}));if(!r.ok||!j.url){$('lockMsg').textContent=j.error||'Gagal masuk dengan Google';return}
     location.assign(j.url);
   }catch(e){$('lockMsg').textContent='Tidak bisa tersambung ke server'}
-  finally{b.disabled=false}});
+  finally{b.disabled=$('lockGo').disabled=false}});
 $('gBtn').addEventListener('click',async()=>{const s=sesi,b=$('gBtn');
   if(gAksi==='hubung'){if(hanyaMem())return toast(pesanMem);
     dlg('Hubungkan Google',F('Password Cashlog','<input type="password" name="pw" autocomplete="current-password" required>')+simpan('Lanjut ke Google'),v=>{hubungGoogle(s,v.pw)})}

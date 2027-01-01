@@ -174,4 +174,13 @@ for (const [nama, akhiri] of [['ganti password', () => ganti()], ['logout', () =
     assert.equal((await minta(cadangan, { token: sesi, body: { id: 'pulih', waktu: c.waktu } })).status, 401);
     assert.deepEqual(isi(P).tx, { dulu: {} }); assert.deepEqual(isi(DATA).tx, { lain: {} });
   });
+  for (const ada of [true, false]) test(`${nama} di tengah pemulihan harian ${ada ? 'mempertahankan' : 'tidak meninggalkan'} salinan pembatalan`, async () => {
+    const P = 'bukuuang/backup/budi/pulih.json', hariIni = new Date().toISOString().slice(0, 10);
+    simpan(DATA, { tx: { kini: {} }, cadangan: hariIni }); simpan('bukuuang/backup/budi/3.json', { tx: { harian: {} } });
+    if (ada) simpan(P, { tx: { dulu: {} } });
+    const c = (await minta(cadangan, { method: 'GET', token: sesi })).body.daftar.find(x => x.id === '3');
+    saatMenulis(DATA, async () => { await akhiri(); simpan(DATA, { tx: { lain: {} }, cadangan: hariIni }); });
+    assert.equal((await minta(cadangan, { token: sesi, body: { id: '3', waktu: c.waktu } })).status, 401);
+    if (ada) assert.deepEqual(isi(P).tx, { dulu: {} }); else assert.ok(!files.has(P));
+  });
 }

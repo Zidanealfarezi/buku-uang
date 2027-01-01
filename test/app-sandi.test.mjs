@@ -83,6 +83,7 @@ test('daftar menampilkan kode segera, walaupun sinkronisasi belum selesai', asyn
   await t.$('lseg').picu('click', { target: { closest: () => ({ dataset: { m: 'signup' } }) } });
   t.$('lockF').picu('submit'); await tenang();
   assert.ok(dialog(t)); assert.ok(t.$('dF').innerHTML.includes(s.pulih.ani.kode));
+  s.tahan = null; assert.doesNotMatch(t.$('toastT').textContent, /dibuat/, 'tidak menutupi tombol Salin');
 });
 
 test('lupa password: kode salah ditolak, kode benar masuk dan memberi kode baru', async () => {
@@ -95,6 +96,29 @@ test('lupa password: kode salah ditolak, kode benar masuk dan memberi kode baru'
   t.$('lKode').value = 'aaaaa bbbbb ccccc ddddd'; await t.$('lockF').picu('submit'); await tenang();
   assert.equal(t.$('lock').hidden, true); assert.ok(t.$('dF').innerHTML.includes(s.pulih.budi.kode)); assert.notEqual(s.pulih.budi.kode, 'AAAAA-BBBBB-CCCCC-DDDDD');
   assert.equal(t.$('lKode').value, ''); assert.doesNotMatch(t.$('toastT').textContent, /dibuat/, 'tidak menutupi tombol Salin'); assert.match(t.$('total').textContent, /100\.000/);
+});
+test('kabar token akun lain yang terlambat tidak dipakai', async () => {
+  const s = server(), t = buka(s); await tenang(); s.token.set('t-ani', 'ani'); s.data.ani = structuredClone(s.data.budi);
+  await t.jendela.picu('storage', { key: 'bukuUang.token', newValue: 't-ani' });
+  t.catat(3000, 'milik budi'); await tenang();
+  assert.equal(Object.keys(s.data.ani.tx).length, 0); assert.equal(Object.keys(s.data.budi.tx).length, 1);
+});
+test('profil yang terhapus tab lain saat ganti password disimpan lagi bersama token baru', async () => {
+  const s = server(), t = buka(s); await tenang(); let lepas; const tunggu = new Promise(r => { lepas = r; });
+  s.tahan = p => p.body?.mode === 'ganti' ? tunggu : undefined;
+  await t.$('gantiPw').picu('click'); const kirim = t.isiDialog({ pw: LAMA, baru: BARU, ulang: BARU }); await tenang();
+  t.ls.removeItem('bukuUang.token'); t.ls.removeItem('bukuUang.me'); lepas(); await kirim; await tenang();
+  assert.equal(t.ls.getItem('bukuUang.token'), 't-budi-v1'); assert.equal(JSON.parse(t.ls.getItem('bukuUang.me')).username, 'budi');
+});
+test('kartu Keamanan muncul setelah internet kembali', async () => {
+  const s = server(); s.online = false; const t = buka(s); await tenang(); assert.equal(t.$('kKartu').hidden, true);
+  s.online = true; await t.jendela.picu('online'); await tenang(); assert.equal(t.$('kKartu').hidden, false);
+});
+test('form lupa password tertahan selama halaman Google sedang disiapkan', async () => {
+  const s = server(), t = buka(s, { masuk: false }); await tenang(); let lepas; const tunggu = new Promise(r => { lepas = r; });
+  s.tahan = p => p.body?.mode === 'mulai' ? tunggu : undefined;
+  const g = t.$('gMasuk').picu('click'); await tenang(); await layar(t, 'login', { lUser: 'budi', lPass: LAMA });
+  assert.equal(kiriman(s, 'login').length, 0); lepas(); await g; assert.equal(t.$('lockGo').disabled, false);
 });
 test('app.js baru tetap berjalan dengan index.html tanpa kartu Keamanan', async () => {
   const t = buka(server(), { tanpa: ['kKartu', 'kStatus', 'gantiPw', 'buatKode', 'kodeBox', 'lKode', 'lupaBtn'] }); await tenang();

@@ -109,15 +109,20 @@ export async function readBackup(u, id) {
 export const validBackup = d => !!d && typeof d === 'object' && COLS.every(c => d[c] === undefined || (d[c] && typeof d[c] === 'object' && !Array.isArray(d[c])));
 export async function restoreBackup(session, id, data) {
   const path = backupPrefix(session.u) + 'pulih.json';
-  let safety;
+  let safety, before;
   try {
     return await changeData(session.u, async d => {
+      if (before === undefined) before = await readJson(path);
       safety = await writeJson(path, d);
       const old = withCols(data);
       for (const c of COLS) d[c] = old[c];
     }, session);
   } catch (e) {
-    if (safety && e === AUTH_DEAD && accountGone(await getUser(session.u), session)) await discardWrite(path, safety);
+    if (safety && e === AUTH_DEAD) {
+      // Nothing was restored: the previous undo copy, if any, stays the valid one.
+      if (before === null || accountGone(await getUser(session.u), session)) await discardWrite(path, safety);
+      else await writeJson(path, before, { etag: etagOf(safety) }).catch(console.error);
+    }
     // The safety copy replaced the very backup being restored: put it back.
     else if (safety && id === 'pulih') await writeJson(path, data, { etag: etagOf(safety) }).catch(console.error);
     throw e;
