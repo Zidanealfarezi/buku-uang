@@ -84,6 +84,32 @@ export async function checkPassword(username, password) {
   return a.length === b.length && timingSafeEqual(a, b) ? u : null;
 }
 
+/* ---------- attempt limits ---------- */
+const limitPath = key => 'bukuuang/batas/' + createHmac('sha256', KEY()).update('cashlog-limit:' + key).digest('hex').slice(0, 40) + '.json';
+async function changeLimit(key, change) {
+  for (let i = 0, lost = null; ; i++) {
+    const cur = await readBlob(limitPath(key)), now = Date.now();
+    const d = cur?.data.until > now ? cur.data : { n: 0, until: 0 };
+    const next = change(d, now);
+    if (!next) return d;
+    const etag = cur?.etag && cur.etag !== lost ? cur.etag : undefined; // same ETag fallback as changeData
+    try { await writeJson(limitPath(key), next, { overwrite: !!cur, etag }); return null; }
+    catch (e) {
+      if (!(e instanceof BlobPreconditionFailedError) && cur) throw e;
+      if (i >= 5) { if (cur) return d; throw e; }
+      lost = etag;
+      await new Promise(r => setTimeout(r, 30 + Math.random() * 100 * (i + 1)));
+    }
+  }
+}
+/** Counts one attempt before it is made, so parallel guesses cannot slip through. Returns 0, or the seconds to wait. */
+export async function takeAttempt(key, max, ms) {
+  const full = await changeLimit(key, (d, now) => d.n >= max ? null : { n: d.n + 1, until: d.until || now + ms });
+  return full && Math.max(1, Math.ceil((full.until - Date.now()) / 1000));
+}
+/** A successful sign-in does not use up an attempt. */
+export const refundAttempt = key => changeLimit(key, d => d.n > 0 ? { ...d, n: d.n - 1 } : null).catch(() => {});
+
 /* ---------- session tokens (HMAC, 60 days) ---------- */
 const SESSION_TTL = 60 * 864e5;
 const KEY = () => createHash('sha256').update('cashlog-session-2:' + (process.env.SESSION_SECRET || process.env.BLOB_READ_WRITE_TOKEN || '')).digest();

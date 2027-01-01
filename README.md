@@ -36,6 +36,9 @@ Pencatat uang pribadi berbentuk web app, dioptimalkan untuk iPhone, di-hosting d
 ## Lupa password
 Hapus file `bukuuang/users/<username>.json` dari Blob store (dashboard Vercel → Storage → Blob), lalu daftar ulang dengan username yang sama. Data di `bukuuang/data/<username>.json` tidak ikut terhapus.
 
+## Batas percobaan
+Login gagal dibatasi 20 kali per 15 menit untuk satu alamat IP dan 50 kali per jam untuk satu username; pendaftaran 10 kali per jam untuk satu alamat IP. Hitungannya di `bukuuang/batas/` (nama file di-hash). Perangkat yang sudah masuk tidak terpengaruh.
+
 ## Sesi perangkat
 Masuk menghasilkan sesi 60 hari yang dapat diperpanjang lewat `GET /api/auth`. `POST /api/auth` dengan `{ "mode": "logout" }` dan header `Authorization: Bearer <token>` mencabut sesi perangkat itu. Menghapus file akun untuk reset password mengakhiri semua sesi akun tersebut, termasuk setelah username yang sama didaftarkan ulang. Pengguna yang masih memakai token dari versi lama perlu masuk lagi sekali.
 
