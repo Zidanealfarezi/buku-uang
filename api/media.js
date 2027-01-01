@@ -1,5 +1,5 @@
 import { get, put, del } from '@vercel/blob';
-import { guard, liveUser, isLive, discardWrite } from './_lib.js';
+import { guard, liveUser, accountGone, discardWrite } from './_lib.js';
 
 const ID = /^[A-Za-z0-9_-]{6,40}$/;
 const path = (u, id) => `bukuuang/media/${u}/${id}.jpg`;
@@ -20,7 +20,7 @@ export default async function handler(req, res) {
     let written;
     try {
       written = await put(file, buf, { access: 'private', contentType: 'image/jpeg', addRandomSuffix: false });
-      if (isLive(await liveUser(u), session)) return res.json({ id });
+      if (!accountGone(await liveUser(u), session)) return res.json({ id });
     } catch (e) {
       console.error(e);
       if (written) await discardWrite(file, written).catch(console.error);

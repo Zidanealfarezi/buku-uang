@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { USERNAME, createUser, makeToken, guard, guardDelete, isDeleteSession, checkPassword, liveUser, seal, unseal, allowAttempts, refundAttempt, googleAccount, claimGoogle, linkGoogle, unlinkGoogle, usernameAvailable, deleteAccount, resumeDeletingAccount, DELETE_FAILED, ACCOUNT_DELETED } from './_lib.js';
 
 // Sign in with Google: authorization code flow with PKCE, full-page redirects (popups are unreliable in iPhone Home Screen apps).
-// GET  /api/google                                  -> { enabled } ; with Bearer also { terhubung, sandi }
+// GET  /api/google                                  -> { enabled } ; with Bearer also { terhubung, sandi, pulih }
 // GET  /api/google?code&state                       -> back from Google, redirects to /?google=...
 // POST /api/google { mode:"mulai" }                 -> { url } ; with Bearer and password: link Google to that account
 // POST /api/google { mode:"selesai" }               -> { token, username, name } or { baru:true, name }
@@ -70,7 +70,7 @@ export default async function handler(req, res) {
     if (aktif && req.query?.state !== undefined) return kembali(req, res);
     if (!req.headers.authorization) return res.json({ enabled: aktif });
     const s = await guard(req, res); if (!s) return;
-    return res.json({ enabled: aktif, terhubung: !!s.user.google, sandi: !!s.user.hash });
+    return res.json({ enabled: aktif, terhubung: !!s.user.google, sandi: !!s.user.hash, pulih: s.user.pulih?.at || 0 });
   }
   if (req.method !== 'POST') return res.status(405).end();
   const { mode, aksi, username: nama, password: sandi } = req.body || {};
@@ -99,7 +99,7 @@ export default async function handler(req, res) {
       let sesi;
       if (aksi === 'hapus' || req.headers.authorization) {
         const s = await (aksi === 'hapus' ? guardDelete : guard)(req, res); if (!s) return;
-        sesi = { u: s.u, sid: s.sid, account: s.account, exp: s.exp };
+        sesi = { u: s.u, sid: s.sid, account: s.account, exp: s.exp, v: s.v };
         if (aksi === 'hapus') {
           if (s.user.hash || !s.user.google) return res.status(409).json({ error: 'Gunakan password untuk menghapus akun ini' });
         } else {

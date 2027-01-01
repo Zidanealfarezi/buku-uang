@@ -47,9 +47,8 @@ export const saveData = (u, d, options) => writeJson(dataPath(u), d, options);
 
 /** Read, change, write. Retries when another device saved in between, so neither loses its change. */
 export async function changeData(u, change, session) {
-  const check = async () => { if (!isLive(await getUser(u), session)) throw AUTH_DEAD; };
   for (let i = 0, lost = null; ; i++) {
-    if (i) await check();
+    if (i && !isLive(await getUser(u), session)) throw AUTH_DEAD;
     const cur = await readBlob(dataPath(u));
     // Refused although nobody changed the file: the store words its ETag differently, so save without the condition.
     const dataEtag = cur?.etag && cur.etag !== lost ? cur.etag : undefined;
@@ -70,10 +69,11 @@ export async function changeData(u, change, session) {
       }
       dataPut = await writeJson(dataPath(u), d, { overwrite: !!cur, etag: dataEtag });
       // The account may have been deleted meanwhile. Then this write must not stay behind.
-      await check();
+      // A session that merely ended (logout, new password) keeps it: discarding would delete all the owner's data.
+      if (accountGone(await getUser(u), session)) throw AUTH_DEAD;
       return d;
     } catch (e) {
-      if (e === AUTH_DEAD || ((backupPut || dataPut) && !isLive(await getUser(u), session))) {
+      if (e === AUTH_DEAD || ((backupPut || dataPut) && accountGone(await getUser(u), session))) {
         await Promise.all([
           dataPut && discardWrite(dataPath(u), dataPut),
           backupPut && discardWrite(backup, backupPut),
@@ -117,7 +117,7 @@ export async function restoreBackup(session, id, data) {
       for (const c of COLS) d[c] = old[c];
     }, session);
   } catch (e) {
-    if (e === AUTH_DEAD) { if (safety) await discardWrite(path, safety); }
+    if (safety && e === AUTH_DEAD && accountGone(await getUser(session.u), session)) await discardWrite(path, safety);
     // The safety copy replaced the very backup being restored: put it back.
     else if (safety && id === 'pulih') await writeJson(path, data, { etag: etagOf(safety) }).catch(console.error);
     throw e;
@@ -136,10 +136,10 @@ const getUser = async u => (await readUser(u))?.data ?? null;
 export { getUser as liveUser };
 
 /** Without a password the account can only be opened through its Google link. */
-export async function createUser(username, password, name, google) {
+export async function createUser(username, password, name, google, code) {
   if (!(await usernameAvailable(username))) return false;
   const salt = randomBytes(16).toString('hex');
-  const user = { name, salt, ...(password === null ? {} : { hash: hash(password, salt) }), ...(google ? { google } : {}), created: Date.now() };
+  const user = { name, salt, ...(password === null ? {} : { hash: hash(password, salt) }), ...(google ? { google } : {}), ...(code ? { pulih: recovery(code) } : {}), created: Date.now() };
   try { await writeJson(userPath(username), user, { overwrite: false }); }
   catch { return false; } // already exists
   // The very first account receives the migrated starting data, if any.
@@ -172,6 +172,40 @@ export async function usernameAvailable(u) {
   if (!cur.data.deleting || Date.now() - cur.data.deleting < DELETE_STALE_MS) return false;
   await purgeDeletingAccount(u, cur);
   return true;
+}
+
+/* ---------- recovery codes ---------- */
+// 20 random characters (100 bits), so a plain hash cannot be guessed back. The code itself is never stored.
+const CODE_CHARS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+export const newCode = () => Array.from(randomBytes(20), b => CODE_CHARS[b & 31]).join('').replace(/.{5}(?=.)/g, '$&-');
+const cleanCode = code => String(code).toUpperCase().replace(/[^0-9A-Z]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
+const codeHash = code => createHash('sha256').update('cashlog-pulih:' + cleanCode(code)).digest('hex');
+const recovery = code => ({ hash: codeHash(code), at: Date.now() });
+function verifyCode(user, code) {
+  if (typeof code !== 'string' || code.length > 64 || typeof user?.pulih?.hash !== 'string' || !user.hash) return false;
+  const a = Buffer.from(codeHash(code), 'hex'), b = Buffer.from(user.pulih.hash, 'hex');
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+// The salt identifies the account, so it stays. Raising "v" ends every session made before.
+const withPassword = ({ revoked, ...user }, password) => ({ ...user, hash: hash(password, user.salt), v: (user.v || 0) + 1 });
+
+/** Both return the changed user, or null when the session ended or the password is no longer the verified one. */
+async function changeOwn(session, change) {
+  let next = null;
+  const ok = await changeUser(session.u, session.account, d => next = isLive(d, session) && d.hash === session.user.hash && change(d));
+  return ok && next ? next : null;
+}
+export const changePassword = (session, password) => changeOwn(session, d => withPassword(d, password));
+export const replaceCode = (session, code) => changeOwn(session, d => ({ ...d, pulih: recovery(code) }));
+
+/** Returns the user, or null when the name or code is wrong. Each code works once. A deleting account is returned unchanged. */
+export async function recoverAccount(u, code, password, nextCode) {
+  const user = await getUser(u);
+  if (!verifyCode(user, code)) return null;
+  if (user.deleting) return user;
+  let next = null;
+  const ok = await changeUser(u, accountId(user), d => next = !d.deleting && verifyCode(d, code) && { ...withPassword(d, password), pulih: recovery(nextCode) });
+  return ok && next ? next : null;
 }
 
 /* ---------- attempt limits ---------- */
@@ -232,7 +266,7 @@ const KEY = () => {
 const accountId = user => createHmac('sha256', KEY()).update('cashlog-account:' + user.salt).digest('hex');
 const b64 = s => Buffer.from(s).toString('base64url');
 export function makeToken(u, user, sid = randomBytes(16).toString('hex')) {
-  const body = b64(JSON.stringify({ u, sid, account: accountId(user), exp: Date.now() + SESSION_TTL }));
+  const body = b64(JSON.stringify({ u, sid, account: accountId(user), v: user.v || 0, exp: Date.now() + SESSION_TTL }));
   return body + '.' + createHmac('sha256', KEY()).update(body).digest('base64url');
 }
 function readToken(t) {
@@ -244,12 +278,13 @@ function readToken(t) {
     const p = JSON.parse(Buffer.from(body, 'base64url').toString());
     return Number.isFinite(p.exp) && p.exp > Date.now() && typeof p.u === 'string' && USERNAME.test(p.u) &&
       typeof p.sid === 'string' && /^[a-f0-9]{32}$/.test(p.sid) &&
-      typeof p.account === 'string' && /^[a-f0-9]{64}$/.test(p.account) ? p : null;
+      (p.v === undefined || Number.isSafeInteger(p.v)) && typeof p.account === 'string' && /^[a-f0-9]{64}$/.test(p.account) ? p : null;
   }
   catch { return null; }
 }
 
-export const isDeleteSession = (user, { sid, account, exp }) => !!user && exp > Date.now() && account === accountId(user) && !(user.revoked?.[sid] > Date.now());
+export const accountGone = (user, session) => !user || !!user.deleting || accountId(user) !== session.account;
+export const isDeleteSession = (user, { sid, account, exp, v = 0 }) => !!user && exp > Date.now() && account === accountId(user) && v === (user.v || 0) && !(user.revoked?.[sid] > Date.now());
 export const isLive = (user, session) => !user?.deleting && isDeleteSession(user, session);
 
 /** Returns the authenticated session and user, or answers with an error and returns null. */

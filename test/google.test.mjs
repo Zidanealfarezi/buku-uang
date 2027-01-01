@@ -83,7 +83,7 @@ test('akun Google baru memilih username, lalu masuk langsung berikutnya', async 
   assert.deepEqual((await b.post('selesai')).body, { baru: true, name: 'Budi' });
   const d = await b.post('daftar', { username: 'budi' });
   assert.equal(d.status, 200); assert.equal(d.body.name, 'Budi');
-  assert.deepEqual((await status(b, d.body.token)).body, { enabled: true, terhubung: true, sandi: false });
+  assert.deepEqual((await status(b, d.body.token)).body, { enabled: true, terhubung: true, sandi: false, pulih: 0 });
   assert.equal((await b.post('selesai')).status, 401, 'tiket sekali pakai di browser ini');
   const c = browser(); await c.lewat('111'); assert.equal((await c.post('selesai')).body.username, 'budi');
   const { q, body, url } = permintaan[0];
@@ -307,8 +307,8 @@ test('status Google tetap memuat jenis akun saat konfigurasi OAuth nonaktif', as
   const sandi = (await b.sandi('signup', 'lama')).body.token;
   delete process.env.GOOGLE_CLIENT_SECRET;
   assert.deepEqual((await status(b)).body, { enabled: false });
-  assert.deepEqual((await status(b, token)).body, { enabled: false, terhubung: true, sandi: false });
-  assert.deepEqual((await status(b, sandi)).body, { enabled: false, terhubung: false, sandi: true });
+  assert.deepEqual((await status(b, token)).body, { enabled: false, terhubung: true, sandi: false, pulih: 0 });
+  assert.partialDeepStrictEqual((await status(b, sandi)).body, { enabled: false, terhubung: false, sandi: true });
   assert.equal((await mulaiHapus(b, token)).status, 404);
 });
 
