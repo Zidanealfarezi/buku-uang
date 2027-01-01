@@ -4,6 +4,7 @@ Pencatat uang pribadi berbentuk web app, dioptimalkan untuk iPhone, di-hosting d
 
 ## Fitur
 - Catat uang keluar, masuk, dan pindah saldo; semua catatan bisa diubah, dihapus, dan dibatalkan
+- Catat cepat lewat satu kalimat di form catat ("nasi padang 15rb dana kemarin", "topup dana 50rb dari bca"); dibaca di HP, kategori ditebak dari catatan sebelumnya
 - Foto struk atau layar Shopee langsung tersimpan (beberapa foto sekaligus): jumlah, tanggal, akun, nomor pesanan, dan resi terbaca di HP dengan Tesseract.js; `ANTHROPIC_API_KEY` opsional untuk hasil lebih akurat
 - Kode transaksi tampil di catatan, bisa disalin dan dicari; kode yang sama tidak tercatat dua kali
 - Offline: catatan antre di HP dan terkirim saat online
@@ -78,4 +79,4 @@ Masuk menghasilkan sesi 60 hari yang dapat diperpanjang lewat `GET /api/auth`. `
 Folder `android/` membungkus situs ini sebagai Trusted Web Activity: isinya selalu mengikuti situs, jadi APK hanya perlu dibuat ulang kalau ikon, nama, atau alamatnya berubah. GitHub Actions **APK Android** merakitnya dengan secret `KUNCI_P12` (base64) dan `KUNCI_PASSWORD`. Naikkan `versionCode` di setiap rilis. `.well-known/assetlinks.json` harus tayang di situs utama supaya bilah alamat tersembunyi.
 
 ## Uji
-`node --test test/struk.test.mjs test/api.test.mjs test/app.test.mjs test/google.test.mjs test/android.test.mjs test/sw.test.mjs test/sandi.test.mjs test/app-sandi.test.mjs test/banding.test.mjs test/target.test.mjs`
+`node --test test/struk.test.mjs test/api.test.mjs test/app.test.mjs test/google.test.mjs test/android.test.mjs test/sw.test.mjs test/sandi.test.mjs test/app-sandi.test.mjs test/banding.test.mjs test/target.test.mjs test/cepat.test.mjs`
