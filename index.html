@@ -160,7 +160,7 @@ nav .add svg{width:26px;height:26px}
 .pw{position:relative}.pw input{padding-right:70px}
 .pw button{position:absolute;right:6px;top:6px;height:34px;padding:0 10px;border:0;border-radius:10px;background:var(--card);color:var(--green);font-weight:700;font-size:13px;cursor:pointer}
 .lmsg{margin:0;color:var(--out);font-size:13px;min-height:1.2em}
-.lockbox .save{margin-top:0}
+.lockbox .save,.lockbox .more{margin-top:0}.lockbox .hint{margin:0}
 .lfoot{margin:0;text-align:center;font-size:14px;color:var(--mute)}.lfoot button{border:0;background:none;color:var(--green);font-weight:700;font-size:14px;cursor:pointer;padding:6px}
 @media(prefers-reduced-motion:no-preference){.sheet{animation:up .25s ease-out}@keyframes up{from{transform:translateY(30px);opacity:.6}}}
 
@@ -289,6 +289,7 @@ button.av{border:0;padding:0;overflow:hidden;font-size:16px;cursor:pointer}.av i
     <div class="card"><b>Dompet</b><div id="akunList"></div><button type="button" class="pill more" id="addAk">+ Tambah dompet</button></div>
     <div class="card"><b>Rutin tiap bulan atau minggu</b><div id="rutList"></div><button type="button" class="pill more" id="addRut">+ Tambah gaji atau tagihan</button></div>
     <div class="card"><b>Kategori</b><div id="katList"></div></div>
+    <div class="card" id="gKartu" hidden><b>Akun Google</b><p class="hint" id="gStatus"></p><button type="button" class="pill more" id="gBtn" hidden></button></div>
     <button type="button" class="save" id="xls">Unduh Excel</button><button type="button" class="del" id="logout">Keluar dari Cashlog</button>
   </section>
 </div>
@@ -341,12 +342,14 @@ button.av{border:0;padding:0;overflow:hidden;font-size:16px;cursor:pointer}.av i
   </div>
   <form id="lockF" class="lockbox" autocomplete="on" novalidate>
     <div class="seg" id="lseg"><button type="button" data-m="login" class="on">Masuk</button><button type="button" data-m="signup">Daftar</button></div>
+    <p id="gInfo" class="hint" hidden></p>
     <div id="nameBox" hidden><label class="f" for="lName">Nama</label><input type="text" id="lName" autocomplete="name" placeholder="Nama kamu"></div>
     <div><label class="f" for="lUser">Username</label><input type="text" id="lUser" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="mis. zidane"></div>
-    <div><label class="f" for="lPass">Password</label><div class="pw"><input type="password" id="lPass" autocomplete="current-password" placeholder="Minimal 8 karakter"><button type="button" id="eye" aria-label="Tampilkan password">Lihat</button></div></div>
+    <div id="passBox"><label class="f" for="lPass">Password</label><div class="pw"><input type="password" id="lPass" autocomplete="current-password" placeholder="Minimal 8 karakter"><button type="button" id="eye" aria-label="Tampilkan password">Lihat</button></div></div>
     <div id="pass2Box" hidden><label class="f" for="lPass2">Ulangi password</label><input type="password" id="lPass2" autocomplete="new-password" placeholder="Ketik ulang password"></div>
     <p id="lockMsg" class="lmsg" role="alert"></p>
     <button class="save" id="lockGo">Masuk</button>
+    <button type="button" class="pill more" id="gMasuk" hidden>Masuk dengan Google</button>
     <p class="lfoot" id="lswitch">Belum punya akun? <button type="button" data-m="signup">Daftar</button></p>
   </form>
 </div>

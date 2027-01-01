@@ -169,3 +169,97 @@ test('hapus catatan: fotonya dibuang setelah waktu membatalkan lewat', async t0 
   kini += 60000; await t.jalankan(20000);
   assert.deepEqual(s.hapus.sort(), ['foto-1', 'foto-2']);
 });
+
+/* 10: login Google */
+test('tombol masuk Google tersembunyi bila tidak aktif dan tampil bila aktif', async () => {
+  const s0 = new Server(), t0 = buka(s0, { masuk: false }); await tenang();
+  assert.equal(t0.$('gMasuk').hidden, true);
+  assert.equal(t0.$('gKartu').hidden, true);
+  const s1 = new Server(); s1.google = { enabled: true };
+  const t1 = buka(s1, { masuk: false }); await tenang();
+  assert.equal(t1.$('gMasuk').hidden, false);
+  await t1.$('gMasuk').picu('click'); await tenang();
+  assert.match(t1.pindah[0], /^https:\/\/accounts\.google\.com\//);
+});
+test('?google=masuk untuk akun terhubung langsung masuk dan membersihkan URL', async () => {
+  const s = new Server({ akun: AKUN }); s.google = { enabled: true, terhubung: true, sandi: true, tiket: { username: 'budi', name: 'Budi' } };
+  const t = buka(s, { masuk: false, search: '?google=masuk' }); await tenang();
+  assert.deepEqual(t.riwayat, ['/']);
+  assert.equal(t.$('lock').hidden, true);
+  assert.equal(t.ls.getItem('bukuUang.token'), 't-budi');
+  assert.match(t.$('total').textContent, /100\.000/);
+  const t2 = buka(s, { search: '?google=masuk' }); await tenang();
+  assert.deepEqual(t2.riwayat, ['/']);
+  assert.equal(s.permintaan.filter(p => p.url === '/api/google' && p.body?.mode === 'selesai').length, 1);
+});
+test('akun Google baru memilih username tanpa mengirim password', async () => {
+  const s = new Server({ akun: AKUN }); s.google = { enabled: true, tiket: { name: 'Siti' } };
+  const t = buka(s, { masuk: false, search: '?google=masuk' }); await tenang();
+  assert.deepEqual(t.riwayat, ['/']);
+  assert.equal(t.$('lock').hidden, false);
+  assert.equal(t.$('passBox').hidden, true);
+  assert.equal(t.$('nameBox').hidden, true);
+  assert.equal(t.$('gMasuk').hidden, true);
+  assert.equal(t.$('lockGo').textContent, 'Buat akun');
+  assert.match(t.$('gInfo').textContent, /belum terhubung ke akun Cashlog/);
+  t.$('lUser').value = 'siti'; t.$('lPass').value = 'abc';
+  await t.$('lockF').picu('submit'); await tenang();
+  const d = s.permintaan.find(p => p.url === '/api/google' && p.body?.mode === 'daftar');
+  assert.deepEqual(d?.body, { mode: 'daftar', username: 'siti' });
+  assert.equal(t.$('lock').hidden, true);
+  assert.equal(t.ls.getItem('bukuUang.token'), 't-siti');
+  assert.equal(t.$('gKartu').hidden, false);
+  assert.equal(t.$('gStatus').textContent, 'Masuk lewat Google');
+  assert.equal(t.$('gBtn').hidden, true);
+});
+test('kartu Dompet untuk ketiga keadaan, hanyaMem, putuskan, dan signOut', async () => {
+  const s0 = new Server({ akun: AKUN }), t0 = buka(s0); await tenang();
+  assert.equal(t0.$('gKartu').hidden, true);
+
+  const s1 = new Server({ akun: AKUN }), ls1 = new Penyimpanan(); s1.google = { enabled: true, terhubung: false, sandi: true };
+  const t1 = buka(s1, { ls: ls1 }); await tenang();
+  assert.equal(t1.$('gKartu').hidden, false);
+  assert.equal(t1.$('gBtn').hidden, false);
+  assert.equal(t1.$('gBtn').textContent, 'Hubungkan Google');
+  ls1.penuh = true; s1.online = false; t1.catat(1000, 'rawan'); await tenang();
+  await t1.$('gBtn').picu('click'); await tenang();
+  assert.equal(t1.pindah.length, 0);
+  assert.match(t1.$('toastT').textContent, /Jangan tutup tab ini/);
+  s1.online = true; await t1.jendela.picu('online'); await tenang();
+  await t1.$('gBtn').picu('click'); await tenang();
+  assert.match(t1.pindah[0], /^https:\/\/accounts\.google\.com\//);
+
+  const s2 = new Server({ akun: AKUN }); s2.google = { enabled: true, terhubung: true, sandi: true };
+  const t2 = buka(s2, { konfirmasi: () => false }); await tenang();
+  assert.equal(t2.$('gKartu').hidden, false);
+  assert.equal(t2.$('gBtn').hidden, false);
+  assert.equal(t2.$('gBtn').textContent, 'Putuskan Google');
+  await t2.$('gBtn').picu('click'); await tenang();
+  assert.equal(s2.permintaan.some(p => p.body?.mode === 'putus'), false);
+  const t2b = buka(s2, { konfirmasi: () => true }); await tenang();
+  await t2b.$('gBtn').picu('click'); await tenang();
+  assert.equal(s2.permintaan.some(p => p.body?.mode === 'putus'), true);
+  assert.equal(t2b.$('gBtn').textContent, 'Hubungkan Google');
+  await t2b.$('logout').picu('click'); await tenang();
+  assert.equal(t2b.$('gKartu').hidden, true);
+
+  const s3 = new Server({ akun: AKUN }); s3.google = { enabled: true, terhubung: true, sandi: false };
+  const t3 = buka(s3); await tenang();
+  assert.equal(t3.$('gKartu').hidden, false);
+  assert.equal(t3.$('gStatus').textContent, 'Masuk lewat Google');
+  assert.equal(t3.$('gBtn').hidden, true);
+});
+test('hasil Google batal dan status hubungkan menampilkan pesan', async () => {
+  const s = new Server({ akun: AKUN }); s.google = { enabled: true, terhubung: true, sandi: true };
+  const t0 = buka(s, { masuk: false, search: '?google=batal' }); await tenang();
+  assert.deepEqual(t0.riwayat, ['/']);
+  assert.match(t0.$('lockMsg').textContent, /batal/i);
+  const t1 = buka(s, { search: '?google=batal' }); await tenang();
+  assert.match(t1.$('toastT').textContent, /batal/i);
+  const t2 = buka(s, { search: '?google=terhubung' }); await tenang();
+  assert.equal(t2.$('toastT').textContent, 'Google terhubung');
+  const t3 = buka(s, { search: '?google=dipakai' }); await tenang();
+  assert.equal(t3.$('toastT').textContent, 'Akun Google ini sudah dipakai akun Cashlog lain');
+  const t4 = buka(s, { search: '?google=sudah' }); await tenang();
+  assert.equal(t4.$('toastT').textContent, 'Akun ini sudah terhubung ke Google lain');
+});

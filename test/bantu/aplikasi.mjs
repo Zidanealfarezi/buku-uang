@@ -20,6 +20,7 @@ export class Penyimpanan {
 export class Server {
   constructor(data = {}) { this.data = { budi: isi(data) }; }
   online = true; permintaan = []; token = new Map([['t-budi', 'budi']]); batas = Infinity; hapus = [];
+  google = { enabled: false };
   tahan = null; // fungsi async opsional: menahan jawaban
   async fetch(url, o = {}) {
     const metode = o.method || 'GET', isiBody = o.body ? JSON.parse(o.body) : null, auth = o.headers?.authorization?.slice(7);
@@ -29,6 +30,33 @@ export class Server {
     const jawab = this.#jawab(p, j); if (this.tahan) await this.tahan(p); return jawab;
   }
   #jawab({ url, metode, body, auth }, j) {
+    if (url === '/api/google') {
+      const g = this.google, st = u => g.akun?.[u] ?? g;
+      if (metode === 'GET') {
+        if (!g.enabled || !auth) return j(200, { enabled: !!g.enabled });
+        const u = this.token.get(auth); if (!u) return j(401, {});
+        const a = st(u); return j(200, { enabled: true, terhubung: !!a.terhubung, sandi: a.sandi ?? true });
+      }
+      if (!g.enabled) return j(404, { error: 'Login Google belum diaktifkan' });
+      if (body?.mode === 'mulai') { if (auth && !this.token.get(auth)) return j(401, {}); return j(200, { url: 'https://accounts.google.com/o/oauth2/v2/auth?state=tes' }); }
+      if (body?.mode === 'putus') {
+        const u = this.token.get(auth); if (!u) return j(401, {});
+        const a = st(u); if (!(a.sandi ?? true)) return j(409, { error: 'Akun ini tidak punya password, jadi Google tidak bisa diputus' });
+        a.terhubung = false; return j(200, { ok: true });
+      }
+      if (!g.tiket) return j(401, { error: 'Waktu login Google habis. Coba lagi' });
+      if (body?.mode === 'selesai') {
+        if (g.tiket.username) { const u = g.tiket.username, t = 't-' + u; this.token.set(t, u); this.data[u] ??= isi({}); return j(200, { token: t, username: u, name: g.tiket.name || u }); }
+        return j(200, { baru: true, name: g.tiket.name || '' });
+      }
+      if (body?.mode === 'daftar') {
+        const u = String(body.username || '').trim().toLowerCase(), t = 't-' + u;
+        if (this.data[u]) return j(409, { error: 'Username sudah dipakai' });
+        this.token.set(t, u); this.data[u] = isi({}); (g.akun ??= {})[u] = { terhubung: true, sandi: false };
+        return j(200, { token: t, username: u, name: g.tiket.name || u });
+      }
+      return j(400, { error: 'mode' });
+    }
     if (url === '/api/auth' && body && body.mode !== 'logout') { const t = 't-' + body.username; this.token.set(t, body.username); this.data[body.username] ??= isi({}); return j(200, { token: t, username: body.username, name: body.username }); }
     const u = this.token.get(auth); if (!u) return j(401, {});
     if (url === '/api/auth') { if (body?.mode === 'logout') this.token.delete(auth); return j(200, { ok: true }); }
@@ -54,19 +82,21 @@ class Elemen {
   setAttribute() {} removeAttribute() {} focus() {} scrollIntoView() {} appendChild() {} remove() {}
 }
 
-export function buka(server, { ls = new Penyimpanan(), masuk = 'budi', jam, kunci = true, konfirmasi = () => true } = {}) {
+export function buka(server, { ls = new Penyimpanan(), masuk = 'budi', jam, kunci = true, konfirmasi = () => true, search = '' } = {}) {
   if (masuk && !ls.getItem('bukuUang.token')) { ls.setItem('bukuUang.token', 't-' + masuk); ls.setItem('bukuUang.me', JSON.stringify({ username: masuk, name: masuk })); ls.setItem('bukuUang.baru', String(Date.now())); }
   const el = {}, $ = id => el[id] ??= new Elemen(id), dok = new Elemen(), jendela = new Elemen(), waktu = [];
   Object.assign(dok, { getElementById: $, querySelectorAll: () => [], createElement: () => new Elemen(), body: new Elemen(), head: new Elemen(), visibilityState: 'visible' });
   const D = jam ? class extends Date { constructor(...a) { a.length ? super(...a) : super(jam); } static now() { return +new Date(jam); } } : Date;
   let nilai = {};
   const Kosong = class { observe() {} unobserve() {} };
+  const pindah = [], loc = { search, assign: u => pindah.push(u) };
+  const riwayat = [], hist = { replaceState: (_s, _t, u) => { riwayat.push(u); loc.search = String(u).includes('?') ? '?' + String(u).split('?')[1] : ''; } };
   const g = { document: dok, localStorage: ls, Date: D, console, AbortSignal, URLSearchParams, URL, crypto: globalThis.crypto,
-    navigator: kunci ? { locks: server.locks ??= locks() } : {}, location: { search: '' }, scrollTo() {}, confirm: konfirmasi, IntersectionObserver: Kosong, MutationObserver: Kosong,
+    navigator: kunci ? { locks: server.locks ??= locks() } : {}, location: loc, history: hist, scrollTo() {}, confirm: konfirmasi, IntersectionObserver: Kosong, MutationObserver: Kosong,
     FormData: class { *[Symbol.iterator]() { yield* Object.entries(nilai); } },
     setTimeout: (f, ms) => { const t = { f, ms }; waktu.push(t); return t; }, clearTimeout: t => { const i = waktu.indexOf(t); if (i >= 0) waktu.splice(i, 1); },
     addEventListener: (...a) => jendela.addEventListener(...a), fetch: (...a) => server.fetch(...a) };
-  const tab = { $, ls, jendela, waktu,
+  const tab = { $, ls, jendela, waktu, pindah, riwayat, loc,
     klik: dataset => { const b = new Elemen(); b.dataset = dataset; return dok.picu('click', { target: { closest: () => b } }); },
     isiDialog: v => { nilai = v; return $('dF').picu('submit'); },
     hapusDialog: () => $('dF').picu('click', { target: { closest: s => s === '[data-dhapus]' } }),
