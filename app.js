@@ -26,7 +26,7 @@ let S=full(),type='out',cat='Makan',showN=30,undo=null,amount=0,editId=null,foto
 let per='bulan',cur=today().slice(0,7),filt='semua',hutV='aku';
 
 // index.html lama dari cache bisa bertemu app.js baru: elemen yang belum ada diganti elemen tersembunyi.
-for(const id of['gMasuk','gInfo','passBox','gKartu','gStatus','gBtn','kKartu','kStatus','gantiPw','buatKode','kodeBox','lKode','lupaBtn','hapusAkun','aman','cadB','tgtList','tgtHome','addTgt'])if(!$(id)){const w=document.createElement('div'),e=document.createElement('button');w.hidden=true;e.type='button';e.id=id;w.appendChild(e);w.isi=[e];document.body.appendChild(w)}
+for(const id of['gMasuk','gInfo','passBox','gKartu','gStatus','gBtn','kKartu','kStatus','gantiPw','buatKode','kodeBox','lKode','lupaBtn','hapusAkun','aman','cadB','tgtList','tgtHome','addTgt','cepat','cepatBox'])if(!$(id)){const w=document.createElement('div'),e=document.createElement('button');w.hidden=true;e.type='button';e.id=id;w.appendChild(e);w.isi=[e];document.body.appendChild(w)}
 
 /* ---------- simpan: antrean di HP, lalu server ---------- */
 let TOKEN='',ME=null;try{TOKEN=localStorage.getItem('bukuUang.token')||''}catch(e){}ME=ls.get('bukuUang.me',null);
@@ -399,6 +399,88 @@ $('perSeg').addEventListener('click',e=>{const b=e.target.closest('button');if(b
 $('pPrev').addEventListener('click',()=>setPer(per,geser(cur,-1)));$('pNext').addEventListener('click',()=>setPer(per,geser(cur,1)));
 $('q').addEventListener('input',()=>{showN=30;renderRiw()});
 
+/* ---------- catat cepat lewat teks ---------- */
+// iOS di bawah 16.4 tidak mengenal (?<!…). Sebagai literal, satu saja membuat seluruh app.js gagal dimuat.
+let RX=null;try{RX={jml:new RegExp(String.raw`(?<![\p{L}\d.,])(rp\.?\s*)?(\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d+)?)(?:\s*(rb|ribu|k|jt|juta))?(?:\s*(\d{1,3})\s*(?:rb|ribu))?(?![\p{L}\d]|[.,]\d)`,'giu'),
+  isi:new RegExp(String.raw`(?<!\p{L})(?:top\s?up|isi\s+saldo|isi|tarik)\s*$`,'iu'),
+  pindah:new RegExp(String.raw`(?<!\p{L})(?:pindah(?:kan|in)?|transfer|tf|top\s?up|isi\s+saldo|tarik\s+tunai|setor|nabung|tabung)(?!\p{L})`,'iu')}}catch(e){}
+const KATA=x=>new RegExp('(?<![\\p{L}\\d])(?:'+x+')(?![\\p{L}\\d])','iu'),ESC=x=>x.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+const SLANG={goceng:5e3,ceban:1e4,noban:2e4,gocap:5e4,cepek:1e5,sejuta:1e6},KALI={rb:1e3,ribu:1e3,k:1e3,jt:1e6,juta:1e6};
+const BLNRE='jan(?:uari)?|feb(?:ruari)?|mar(?:et)?|apr(?:il)?|mei|juni?|juli?|agu(?:stus)?|agt|sep(?:t|tember)?|okt(?:ober)?|nov(?:ember)?|des(?:ember)?';
+// Mengembalikan [tanggal, teks tanpa tanggalnya]. Tanggal tanpa tahun selalu yang terakhir lewat.
+function tglTeks(s){const t=today(),maju=n=>{const d=dt(t);d.setDate(d.getDate()+n);return ymd(d)},
+    sah=(y,m,d)=>{const x=`${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`;return ymd(dt(x))===x?x:''};
+  const pola=[
+    ['kemar[ie]n\\s+(?:lusa|dulu)',()=>maju(-2)],
+    [`(?:hari\\s+)(${HARI.join('|')}|jum'at)(?:\\s+(?:lalu|kemar[ie]n))?|(${HARI.join('|')}|jum'at)\\s+(?:lalu|kemar[ie]n)`,m=>{const h=HARI.findIndex(x=>x.toLowerCase()===(m[1]||m[2]).toLowerCase().replace("'",''));return maju(-((dt(t).getDay()-h+7)%7||7))}],
+    ['(\\d{1,3})\\s+hari\\s+(?:yang\\s+|yg\\s+)?lalu',m=>maju(-m[1])],
+    ['kemar[ie]n|tadi\\s+malam|semalam',()=>maju(-1)],
+    ['hari\\s+ini|tadi(?:\\s+(?:pagi|siang|sore))?|barusan',()=>t],
+    [`(?:tgl\\.?|tanggal)?\\s*(\\d{1,2})\\s+(${BLNRE})(?:\\s+(20\\d\\d))?`,m=>{const b=BLN.findIndex(x=>x.toLowerCase()===m[2].slice(0,3).toLowerCase().replace('agt','agu'))+1,y=+t.slice(0,4);if(m[3])return sah(m[3],b,m[1]);const x=sah(y,b,m[1]);return x&&x<=t?x:sah(y-1,b,m[1])}],
+    ['(?:tgl\\.?|tanggal)\\s*(\\d{1,2})[/-](\\d{1,2})',m=>{const y=+t.slice(0,4),x=sah(y,m[2],m[1]);return x&&x<=t?x:sah(y-1,m[2],m[1])}],
+    ['(?:tgl\\.?|tanggal)\\s*(\\d{1,2})',m=>{const x=sah(...t.slice(0,7).split('-'),m[1]);return x&&x<=t?x:sah(...tambahBulan(t.slice(0,7)+'-01',-1).slice(0,7).split('-'),m[1])}]];
+  for(const[p,f]of pola){const m=s.match(KATA(p)),x=m&&f(m);if(x)return[x,s.slice(0,m.index)+' '+s.slice(m.index+m[0].length)]}
+  return['',s]}
+// Jumlah bertanda (15rb, Rp, 15.000) menang atas angka polos; "2 ayam" atau "5kg" tidak dianggap uang.
+function jmlTeks(s){const C=[],tambah=(m,n,kuat)=>{n=Math.round(n);if(n>0&&n<1e12)C.push({n,kuat,i:m.index,l:m[0].length})};
+  for(const m of s.matchAll(RX.jml)){
+    const u=m[3]?.toLowerCase(),titik=/^\d{1,3}([.,]\d{3})+$/.test(m[2]),bulat=+m[2].replace(/\D/g,''),desimal=+m[2].replace(',','.');
+    if(m[4]&&KALI[u]!==1e6)continue;
+    if(u)tambah(m,(KALI[u]===1e6&&!isNaN(desimal)||!titik?desimal:bulat)*KALI[u]+(m[4]?m[4]*1e3:0),1);
+    else if(m[1]||titik)tambah(m,titik?bulat:Math.floor(desimal),1);
+    else if(/^[1-9]\d{2,8}$/.test(m[2]))tambah(m,bulat,0)}
+  for(const[k,n]of Object.entries(SLANG)){const m=s.match(KATA(k));if(m)tambah(m,n,1)}
+  const x=C.sort((a,b)=>b.kuat-a.kuat||b.n-a.n)[0];
+  return x?[x.n,s.slice(0,x.i).replace(/\+\s*$/,'')+' '+s.slice(x.i+x.l)]:[0,s]}
+const UMUMK=new Set(['bank','dompet','uang','rekening','tabungan','saldo','kartu']),DEPAN='pakai|pake|pk|lewat|via|dari|di|ke';
+// Dompet yang disebut, dengan kata depannya. Kata yang cocok dengan dua dompet diabaikan.
+function dompetTeks(s){const L=akunSorted(),nama=new Map(),tambah=(k,id)=>nama.set(k,nama.has(k)&&nama.get(k)!==id?'':id);
+  for(const[id,a]of L){const n=String(a.nama||'').toLowerCase().trim();if(!n)continue;tambah(n,id);
+    for(const w of n.split(/\s+/))if(w!==n&&w.length>2&&!UMUMK.has(w))tambah(w,id);
+    if(/^(cash|tunai|dompet)$/.test(n))for(const w of['cash','tunai'])if(w!==n)tambah(w,id);
+    if(/^shopee\s?pay$/.test(n))tambah('spay',id)}
+  const out=[],awal=s;
+  for(const[k,id]of[...nama].sort((a,b)=>b[0].length-a[0].length)){if(!id||out.some(x=>x.id===id))continue;
+    // Uang yang dititip ke orang sering memakai nama orang, jadi harus ada kata depannya.
+    const titip=S.akun[id].jenis==='titip',m=s.match(KATA(`(?:(${DEPAN})\\s+)${titip?'':'?'}${k.split(/\s+/).map(ESC).join('\\s*')}`));
+    if(m){out.push({id,depan:(m[1]||'').toLowerCase(),i:m.index});s=s.slice(0,m.index)+' '.repeat(m[0].length)+s.slice(m.index+m[0].length)}}
+  return{L:out.sort((a,b)=>a.i-b.i),sisa:s,awal}}
+const MASUK=/^\s*(?:\+|(?:gaji(?:an)?|terima|dapa?et?|dapat|(?:uang\s+)?masuk|uang\s+mingguan|bonus|thr|refund|cashback|komisi|kiriman|dikasih|dikirim|jual|(?:transfer|tf)\s+dari)(?!\p{L}))/iu;
+const ABAI=new Set(['bayar','beli','buat','untuk','dan','yang','sama','dari','uang']);
+// Kategori dari catatan sebelumnya, lalu nama kategori di teks, lalu kamus pembaca struk.
+function katTeks(j,ket){const K=kats(j),q=ket.toLowerCase().trim(),kata=x=>new Set(String(x||'').toLowerCase().split(/[^\p{L}\d]+/u).filter(w=>w.length>2&&!ABAI.has(w))),W=kata(q);
+  if(!q)return'';const nilai={};let top=0;
+  for(const t of Object.values(S.tx)){if(t.jenis!==j||t.netral||t.hut||!K.includes(t.kat))continue;
+    const k=String(t.ket||'').toLowerCase().trim();let n=k===q?99:0;if(!n)for(const w of kata(k))if(W.has(w))n++;
+    if(!n||n<top)continue;if(n>top){top=n;for(const x in nilai)delete nilai[x]}
+    nilai[t.kat]=(nilai[t.kat]||0)+1}
+  const biasa=Object.entries(nilai).sort((a,b)=>b[1]-a[1])[0]?.[0];
+  if(top>=99)return biasa;
+  const sebut=K.find(k=>KATA(ESC(k)).test(q));if(sebut||biasa)return sebut||biasa;
+  const kamus=j==='out'&&globalThis.parseStruk?.(q,today()).kategori;return K.includes(kamus)?kamus:'Lainnya'}
+function bacaCepat(teks){let[tgl,s]=tglTeks(' '+teks.replace(/\s+/g,' ')+' ');const plus=/^\s*\+/.test(s);let jml;[jml,s]=jmlTeks(s);
+  const d=dompetTeks(s),[a,b]=d.L,o={jenis:plus||MASUK.test(s)?'in':'out',jml,tgl,dari:'',ke:'',ket:''};
+  if(a&&b&&(b.depan==='ke'||a.depan==='ke'||RX.pindah.test(s))){o.jenis='mv';const ke=d.L.find(x=>x.depan==='ke')||d.L.find(x=>RX.isi.test(s.slice(0,x.i)))||(a.depan==='dari'?b:b.depan==='dari'?a:b);o.ke=ke.id;o.dari=(ke===a?b:a).id}
+  else if(a&&akunSorted().length>1&&(a.depan==='ke'&&RX.pindah.test(s)||RX.isi.test(s.slice(0,a.i)))){o.jenis='mv';o.ke=a.id}
+  else if(a)o.dari=d.L.at(-1).id;
+  if(o.jenis!=='mv')o.ket=d.sisa.replace(/\s+/g,' ').replace(/^[\s+,.;:-]+|[\s+,;:-]+$/g,'').slice(0,80);
+  return o}
+// Kolom yang sudah diubah sendiri oleh pengguna tidak ditimpa teks.
+let otom={};
+const isiForm=()=>({type,amount,ket:$('note').value,tgl:$('tgl').value,from:$('from').value,to:$('to').value,cat});
+function terapCepat(){if(!RX)return;const r=bacaCepat($('cepat').value),kini=isiForm(),sama=k=>kini[k]===otom[k];
+  const j=sama('type')?r.jenis:type,ket=sama('ket')?r.ket:kini.ket,bebasKat=sama('cat')||!sama('type')&&cat===kats(type)[0];
+  setType(j,j==='mv'?'':bebasKat?katTeks(j,ket)||kats(j)[0]:kats(j).includes(cat)?cat:undefined);
+  if(sama('amount'))setAmt(r.jml);$('note').value=ket;
+  if(sama('tgl')){$('tgl').value=r.tgl||today();if(r.tgl&&r.tgl!==today())$('lain').open=true}
+  const lain=x=>akunSorted().find(([k])=>k!==x)?.[0]||'';
+  if(sama('from'))$('from').value=r.dari||terakhir(j);
+  if(j==='mv'){if(sama('to')&&r.ke)$('to').value=r.ke;
+    if($('from').value===$('to').value){if(r.dari&&!r.ke)$('to').value=lain($('from').value);else $('from').value=lain($('to').value)}}
+  check();const baru=isiForm();for(const k in baru)if(sama(k)||k==='cat'&&bebasKat)otom[k]=baru[k]}
+$('cepat').addEventListener('input',terapCepat);
+$('cepat').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('cepat').blur?.()}});
+
 /* ---------- form catat ---------- */
 // Akun baru yang masih kosong langsung bisa dipakai: tiga akun umum dibuat dengan saldo 0.
 function siapAkun(){if(akunSorted().length)return;
@@ -420,7 +502,7 @@ function openAdd(id){
   $('resiT').hidden=!t?.resi;$('resiT').textContent=t?.resi?'Resi '+t.resi:'';
   album=[...(t?.album||[])];baruUp=[];gambarAlbum();
   $('scanPrev').hidden=!foto;if(foto){$('scanPrev').innerHTML=`<button type="button" class="mini" data-foto="${esc(foto)}">Lihat foto</button>`}
-  check();$('addOv').classList.add('show');if(!t||!t.jml)setTimeout(()=>$('amt').focus(),50)}
+  $('cepatBox').hidden=!!t||!RX;$('cepat').value='';check();otom=isiForm();$('addOv').classList.add('show');if(!t||!t.jml)setTimeout(()=>$('amt').focus(),50)}
 function closeAdd(){$('addOv').classList.remove('show');editId=null;buangFoto(baruUp);baruUp=[]}
 /* foto kenangan: tidak dibaca, hanya ditampilkan */
 // Foto unggahan yang tidak jadi dipakai. Foto yang dilepas dari catatan diurus ops(); keduanya baru dihapus kalau server tidak lagi merujuknya.
