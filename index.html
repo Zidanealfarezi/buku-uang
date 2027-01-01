@@ -192,7 +192,7 @@ textarea,input[type=search],input[type=month]{width:100%;min-height:46px;border:
 .chx{display:flex;gap:3px;font-size:10px;color:var(--mute);margin-top:4px;font-weight:600}.chx span{flex:1;text-align:center;overflow:visible;white-space:nowrap}
 .leg{display:flex;gap:14px;font-size:13px;color:var(--mute);margin-top:8px}.leg i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px}
 .catr{width:100%;border:0;background:none;color:inherit;padding:0;text-align:left;cursor:pointer;display:block}.catr small{font-size:13px;color:var(--mute)}.catr.over .tr i{background:var(--out)}.catr.over small{color:var(--out)}
-.catr.near .tr i{background:#d9a323}.catr small{display:block;margin-top:2px}.catr.over small.bd{color:var(--mute)}
+.catr.near .tr i{background:#d9a323}.tgt .t{border:0;background:none;color:inherit;padding:0;text-align:left;cursor:pointer}.tgt .tr{flex:1 0 100%;height:10px;border-radius:99px;background:var(--soft);overflow:hidden}.tgt .tr i{display:block;height:100%;border-radius:99px;background:var(--btn)}.tgt .kt{flex:1 0 100%;font-size:13px;color:var(--mute);margin-top:-4px}.card>b+.tgt,#tgtList>.tgt:first-child{margin-top:12px}.catr small{display:block;margin-top:2px}.catr.over small.bd{color:var(--mute)}
 .fil{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin-top:8px}.fil .pill{flex:none;background:var(--card)}.fil .pill.on{background:var(--lime)}
 .srch{margin-top:12px}.srch input{background:var(--card)}
 .ln{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}.ln:first-of-type{border-top:0}.ln .t{flex:1}.ln .t b{display:block}.ln .t small{color:var(--mute);font-size:13px}
@@ -260,6 +260,7 @@ button.av{border:0;padding:0;overflow:hidden;font-size:16px;cursor:pointer}.av i
     <div id="todo"></div>
     <div id="pakHome"></div>
     <div class="chips" id="chips"></div>
+    <div id="tgtHome"></div>
     <div class="sec"><b>Transaksi terakhir</b><button type="button" data-semua>Lihat semua</button></div>
     <div id="dayList"></div>
   </section>
@@ -293,6 +294,7 @@ button.av{border:0;padding:0;overflow:hidden;font-size:16px;cursor:pointer}.av i
   <!-- AKUN -->
   <section id="v-akun" hidden>
     <div class="card"><b>Dompet</b><div id="akunList"></div><button type="button" class="pill more" id="addAk">+ Tambah dompet</button></div>
+    <div class="card"><b>Target tabungan</b><div id="tgtList"></div><button type="button" class="pill more" id="addTgt">+ Tambah target</button></div>
     <div class="card"><b>Rutin tiap bulan atau minggu</b><div id="rutList"></div><button type="button" class="pill more" id="addRut">+ Tambah gaji atau tagihan</button></div>
     <div class="card"><b>Kategori</b><div id="katList"></div></div>
     <div class="card" id="kKartu" hidden><b>Keamanan</b><p class="hint" id="kStatus"></p><button type="button" class="pill more" id="gantiPw">Ganti password</button><button type="button" class="pill more" id="buatKode">Buat kode pemulihan</button></div>

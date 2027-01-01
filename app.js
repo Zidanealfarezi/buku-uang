@@ -26,7 +26,7 @@ let S=full(),type='out',cat='Makan',showN=30,undo=null,amount=0,editId=null,foto
 let per='bulan',cur=today().slice(0,7),filt='semua',hutV='aku';
 
 // index.html lama dari cache bisa bertemu app.js baru: elemen yang belum ada diganti elemen tersembunyi.
-for(const id of['gMasuk','gInfo','passBox','gKartu','gStatus','gBtn','kKartu','kStatus','gantiPw','buatKode','kodeBox','lKode','lupaBtn','hapusAkun','aman','cadB'])if(!$(id)){const w=document.createElement('div'),e=document.createElement('button');w.hidden=true;e.type='button';e.id=id;w.appendChild(e);w.isi=[e];document.body.appendChild(w)}
+for(const id of['gMasuk','gInfo','passBox','gKartu','gStatus','gBtn','kKartu','kStatus','gantiPw','buatKode','kodeBox','lKode','lupaBtn','hapusAkun','aman','cadB','tgtList','tgtHome','addTgt'])if(!$(id)){const w=document.createElement('div'),e=document.createElement('button');w.hidden=true;e.type='button';e.id=id;w.appendChild(e);w.isi=[e];document.body.appendChild(w)}
 
 /* ---------- simpan: antrean di HP, lalu server ---------- */
 let TOKEN='',ME=null;try{TOKEN=localStorage.getItem('bukuUang.token')||''}catch(e){}ME=ls.get('bukuUang.me',null);
@@ -202,7 +202,7 @@ function formProfil(){const f=(S.atur.profil||{}).foto;
       fotoCache[id]=image;put('atur','profil',{foto:id});if(sub===dSub)tutup();toast('Foto profil terpasang')}
     catch(err){if(s===sesi){L.style.pointerEvents='';L.querySelector('span').textContent='Pilih foto';toast('Gagal. Cek internet, lalu coba lagi')}}})}
 $('meAv').addEventListener('click',()=>{if(ME)formProfil()});
-function render(){renderProfil();hitungBayar();renderHome();renderStat();renderHut();renderPaket();renderAkun();renderSelects();check()}
+function render(){renderProfil();hitungBayar();renderHome();renderStat();renderHut();renderPaket();renderAkun();renderTarget();renderSelects();check()}
 const thumb=f=>`<button type="button" class="tb" data-foto="${esc(f)}" aria-label="Lihat foto"><img data-m="${esc(f)}" alt=""${fotoCache[f]?` src="${fotoCache[f]}"`:''}></button>`;
 function txRow(id,t){
   const cls=t.jenis,sign=t.jenis==='in'?'+':t.jenis==='out'?'−':'';
@@ -213,17 +213,41 @@ function txRow(id,t){
   ${kode?`<button class="kd" data-salin="${esc(kode)}" aria-label="Salin kode ${esc(kode)}"><b>${esc(kode)}</b><i>Salin</i></button>`:''}
   ${t.cek?`<div class="cekb"><button class="mini" data-edit="${esc(id)}">${t.jml?'Ubah':'Isi jumlah'}</button>${t.jml?`<button class="mini g" data-ok="${esc(id)}">Sudah benar</button>`:''}</div>`:''}</div>`}
 const daftar=L=>{let h='',c='';for(const[id,t]of L){if(t.tgl!==c){c=t.tgl;h+=`<div class="tgl">${c===today()?'Hari ini':HARI[dt(c).getDay()]+', '+tglS(c)}</div>`}h+=txRow(id,t)}return h};
+/* target tabungan: kemajuannya saldo satu dompet, jadi tidak perlu dicatat terpisah */
+const targetL=()=>Object.entries(S.atur).filter(([id,g])=>id.startsWith('target-')&&g).sort((a,b)=>(a[1].ts||0)-(b[1].ts||0));
+// Rata-rata tambahan bersih per hari selama 90 hari terakhir. null kalau catatannya belum sampai 14 hari.
+function laju(ak){const t=today(),a=dt(t);a.setDate(a.getDate()-90);const dari=ymd(a);let n=0,awal=t;
+  for(const x of Object.values(S.tx)){if(x.dari!==ak&&x.ke!==ak||!x.tgl||x.tgl>t)continue;
+    if(x.tgl<awal)awal=x.tgl;if(x.tgl>dari)n+=(x.ke===ak?1:-1)*n0(x.jml)}
+  const h=Math.round((dt(t)-dt(awal<dari?dari:awal))/864e5);return h<14?null:n/h}
+function ketTarget(g,ada){const k=n0(g.jml)-ada,o=[];if(k<=0)return['Tercapai'];
+  if(g.tgl){const h=Math.round((dt(g.tgl)-dt(today()))/864e5);
+    o.push(h<0?`Lewat ${-h} hari dari tenggat ${tglS(g.tgl)}`:h<=31?`Kurang ${rp(k)}, tenggat ${h?h+' hari lagi':'hari ini'}`:`Sisihkan ${rp(Math.ceil(k/(h/30.4375)/1000)*1000)} per bulan sampai ${tglS(g.tgl)}`)}
+  const v=laju(g.akun),h=v>0?Math.ceil(k/v):0;
+  if(v===null)o.push('Perkiraan tercapai muncul setelah 2 minggu mencatat');
+  else if(v<=0)o.push('Saldonya belum bertambah belakangan ini');
+  else if(h>3652)o.push('Dengan laju sekarang, lebih dari 10 tahun lagi');
+  else{const x=dt(today());x.setDate(x.getDate()+h);o.push(`Perkiraan tercapai ${BULAN[x.getMonth()]} ${x.getFullYear()}`)}
+  return o}
+function renderTarget(){const b=balances(),L=targetL(),h=L.map(([id,g])=>{const a=S.akun[g.akun],ada=Math.max(0,b[g.akun]||0),p=Math.min(100,Math.floor(ada/Math.max(1,n0(g.jml))*100));
+    return`<div class="due tgt"><button type="button" class="t" data-tgt="${esc(id)}"><b>${esc(g.nama)}</b><small>${a?`${rp(ada)} dari ${rp(g.jml)}`:'Dompetnya sudah dihapus. Ketuk untuk memilih lagi'}</small></button>${a&&ada<n0(g.jml)&&akunSorted().length>1?`<button type="button" class="mini g" data-tabung="${esc(g.akun)}">Tabung</button>`:''}
+      <div class="tr"><i style="width:${p}%"></i></div>${a?[`${p}% · disimpan di ${esc(a.nama)}`,...ketTarget(g,ada)].map(x=>`<small class="kt">${x}</small>`).join(''):''}</div>`}).join('');
+  $('tgtList').innerHTML=h||'<p class="hint">Misalnya HP baru atau dana darurat. Kemajuannya mengikuti saldo dompet yang kamu pilih.</p>';
+  $('tgtHome').innerHTML=h?`<div class="card"><b>Target tabungan</b>${h}</div>`:''}
 // Uang siap pakai dikurangi tagihan rutin dan hutang yang jatuh sebelum pemasukan rutin berikutnya, dibagi jumlah harinya.
 function sisaAman(tot){const t=today(),dt1=s=>{const d=dt(s);d.setDate(d.getDate()-1);return ymd(d)},
-    R=Object.values(S.rutin).filter(r=>S.akun[r.akun]?.jenis!=='titip'),
+    // Dompet tabungan tidak ikut dipakai sehari-hari, kecuali tidak ada dompet lain.
+    siap=Object.keys(S.akun).filter(k=>S.akun[k].jenis!=='titip'),tab=siap.filter(k=>targetL().some(([,g])=>g.akun===k)),simpanan=tab.length<siap.length?tab:[],
+    b=balances(),sisih=simpanan.reduce((s,k)=>s+Math.max(0,b[k]),0),
+    R=Object.values(S.rutin).filter(r=>S.akun[r.akun]?.jenis!=='titip'&&!simpanan.includes(r.akun)),
     masuk=R.filter(r=>r.jenis==='in').flatMap(r=>jadwal(r,tambahBulan(t,2)).filter(x=>x>t).map(x=>({x,nama:r.nama}))).sort((a,b)=>a.x.localeCompare(b.x))[0],
     batas=masuk?.x||tambahBulan(t.slice(0,7)+'-01',1),akhir=dt1(batas);
   const wajib=R.filter(r=>r.jenis==='out').reduce((s,r)=>s+jadwal(r,akhir).length*n0(r.jml),0)
     +hutangArah('aku').reduce((s,[id,d])=>s+(d.tgl&&d.tgl<=akhir?sisa(id,d):0),0);
-  return{wajib,sisa:tot-wajib,hari:Math.round((dt(batas)-dt(t))/864e5),sampai:masuk?masuk.nama+', '+tglS(batas):'akhir bulan'}}
+  return{wajib,sisih,sisa:tot-sisih-wajib,hari:Math.round((dt(batas)-dt(t))/864e5),sampai:masuk?masuk.nama+', '+tglS(batas):'akhir bulan'}}
 function renderAman(tot){const a=sisaAman(tot),e=$('aman');e.hidden=!akunSorted().length||tot<=0&&!a.wajib;if(e.hidden)return;
   e.innerHTML=(a.sisa<0?`<b>Kurang ${rp(-a.sisa)}</b>`:`Aman dipakai <b>${rp(Math.floor(a.sisa/a.hari/100)*100)}</b> per hari`)
-    +`<small>Sampai ${esc(a.sampai)}${a.wajib?` · sudah dikurangi tagihan dan hutang ${rp(a.wajib)}`:''}</small>`}
+    +`<small>Sampai ${esc(a.sampai)}${a.wajib?` · sudah dikurangi tagihan dan hutang ${rp(a.wajib)}`:''}${a.sisih?` · tabungan ${rp(a.sisih)} tidak dihitung`:''}</small>`}
 function renderHome(){
   const b=balances();let tot=0,tit=0;for(const[id,a]of akunSorted())(a.jenis==='titip'?(tit+=b[id]):(tot+=b[id]));
   $('total').textContent=rp(tot);renderAman(tot);
@@ -476,6 +500,18 @@ function formKat(j,cb){dlg('Kategori baru',F('Nama',inp('n','','Kos, Hiburan','r
   const k=S.atur.kategori||{};put('atur','kategori',{...k,[j]:[...(k[j]||[]),n]});if(cb)cb(n)})}
 function formBatas(k){const B=S.atur.batas||{};
   dlg(k?'Batas '+k:'Batas belanja',(k?`<input type="hidden" name="k" value="${esc(k)}">`:F('Kategori',pilih('k',kats('out').map(x=>[x,x]))))+F('Batas per bulan',inRp('b',B[k]))+simpan(),v=>put('atur','batas',{...B,[v.k]:digit(v.b)}))}
+function formTarget(id){const g=id?S.atur[id]:null,pakai=new Set(targetL().filter(([k])=>k!==id).map(([,x])=>x.akun)),L=akunSorted().filter(([k])=>!pakai.has(k));
+  if(!akunSorted().length)return formAkun();
+  if(!L.length)return toast('Semua dompet sudah punya target. Tambah dompet baru dulu');
+  dlg(g?'Ubah target':'Target baru',F('Nama',inp('nama',g?.nama,'HP baru, dana darurat','required maxlength="40"'))+F('Jumlah yang ingin dikumpulkan',inRp('jml',g?.jml))
+    +F('Uangnya disimpan di',pilih('akun',L.map(([k,a])=>[k,a.nama]),g?.akun))+'<p class="hint">Seluruh saldo dompet ini dihitung sebagai tabungan, dan tidak masuk hitungan "aman dipakai". Sebaiknya pakai dompet khusus.</p>'
+    +F('Tenggat (boleh kosong)',`<input type="date" name="tgl" value="${esc(g?.tgl||'')}">`)+simpan()+(g?hapusB('Hapus target'):''),
+    v=>{const nama=v.nama.trim(),jml=digit(v.jml);if(!nama||!jml)return'Isi nama dan jumlahnya';if(v.tgl&&v.tgl<today()&&v.tgl!==g?.tgl)return'Tenggatnya sudah lewat';
+      if(!S.akun[v.akun])return'Pilih dompetnya';
+      const x={...g,nama,jml,akun:v.akun,ts:g?.ts||Date.now()};if(v.tgl)x.tgl=v.tgl;else delete x.tgl;put('atur',id||'target-'+uid(),x);toast('Tersimpan')});
+  dHapus=()=>{del('atur',id);toast('Target dihapus',()=>put('atur',id,g))}}
+// Menabung = memindahkan uang ke dompet target.
+function tabung(ak){openAdd();setType('mv');$('to').value=ak;if($('from').value===ak)$('from').value=akunSorted().find(([k])=>k!==ak)?.[0]||'';check()}
 function formRutin(id){const r=id?S.rutin[id]:null,opt=j=>kats(j).map(k=>[j+'|'+k,(j==='in'?'Masuk: ':'Keluar: ')+k]);
   if(!Object.keys(S.akun).length)return (siapAkun(),formRutin(id));
   dlg(r?'Ubah rutin':'Rutin baru',F('Nama',inp('nama',r?.nama,'Gaji, Indihome','required maxlength="40"'))+F('Jumlah',inRp('jml',r?.jml))+F('Kategori',pilih('jk',[...opt('out'),...opt('in')],r?r.jenis+'|'+r.kat:''))+F('Dompet',`<select name="akun">${optAkun(r?.akun||terakhir('out'))}</select>`)
@@ -509,7 +545,7 @@ function formBayar(id){const d=S.hutang[id],aku=(d.arah||'aku')==='aku',s=sisa(i
 function batalBayar(id){const d=S.hutang[id],b=[{col:'hutang',id,obj:d}],x={...d};delete x.lunas;delete x.luar;delete x.txId;const o=[{col:'hutang',id,obj:x}];
   for(const[k,t]of Object.entries(S.tx))if(t.hut===id||k===d.txId){o.push({col:'tx',id:k,obj:null});b.push({col:'tx',id:k,obj:t})}
   tutup();ops(o);toast('Pembayaran dibatalkan',()=>ops(b))}
-$('addAk').addEventListener('click',()=>formAkun());$('addRut').addEventListener('click',()=>formRutin());$('addHut').addEventListener('click',()=>formHutang());
+$('addAk').addEventListener('click',()=>formAkun());$('addTgt').addEventListener('click',()=>formTarget());$('addRut').addEventListener('click',()=>formRutin());$('addHut').addEventListener('click',()=>formHutang());
 
 /* satu pendengar untuk semua tombol di daftar */
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
@@ -521,6 +557,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
   else if(d.fil){filt=d.fil;hariF='';showN=30;renderRiw()}else if(b.id==='moreB'){showN+=30;renderRiw()}
   else if('hari'in d){hariF=d.hari;filt='semua';renderRiw();if(hariF)$('fil').scrollIntoView({block:'start',behavior:'smooth'})}else if(d.bln)setPer('bulan',d.bln);
   else if('batas'in d)formBatas(d.batas);else if(d.h){hutV=d.h;renderHut()}
+  else if(d.tgt)formTarget(d.tgt);else if(d.tabung)tabung(d.tabung);
   else if(d.ak)formAkun(d.ak);else if(d.rut)formRutin(d.rut);else if(d.cad)return formCadangan(d.cad);
   else if(d.tk){const isi=$('addOv').classList.contains('show');formKat(d.tk,n=>{if(isi)setType(type,n)})}
   else if(d.hk){const k=S.atur.kategori||{};put('atur','kategori',{...k,[d.hk]:k[d.hk].filter(x=>x!==d.k)});toast('Kategori dihapus',()=>put('atur','kategori',k))}});
