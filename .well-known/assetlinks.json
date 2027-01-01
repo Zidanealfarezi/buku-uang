@@ -1,0 +1,8 @@
+[{
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "app.vercel.buku_uang_six.twa",
+    "sha256_cert_fingerprints": ["41:6D:C6:AB:F8:2E:16:AD:D3:CB:D2:0D:43:65:C5:A4:82:2A:7C:61:6F:F3:F6:16:BF:3E:F0:1B:CD:E4:57:05"]
+  }
+}]
