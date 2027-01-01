@@ -1,0 +1,25 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'app.vercel.buku_uang_six.twa'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'app.vercel.buku_uang_six.twa' // sama dengan .well-known/assetlinks.json
+        minSdk 23
+        targetSdk 35
+        versionCode 1 // naikkan di setiap rilis APK
+        versionName '1.0'
+    }
+    signingConfigs {
+        rilis {
+            storeFile file(System.getenv('KUNCI_FILE') ?: 'tidak-ada.p12')
+            storeType 'pkcs12'
+            storePassword System.getenv('KUNCI_PASSWORD')
+            keyAlias 'cashlog'
+            keyPassword System.getenv('KUNCI_PASSWORD')
+        }
+    }
+    buildTypes { release { signingConfig signingConfigs.rilis } }
+}
+
+dependencies { implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.5.0' }

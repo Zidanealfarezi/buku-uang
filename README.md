@@ -56,5 +56,8 @@ Masuk menghasilkan sesi 60 hari yang dapat diperpanjang lewat `GET /api/auth`. `
 1. App Shortcuts → shortcut baru → aksi **Open URLs** → isi link Vercel dengan `/?catat=1` di belakangnya supaya form langsung terbuka.
 2. Settings → Accessibility → Touch → Back Tap → Double Tap → pilih shortcut tadi.
 
+## APK Android
+Folder `android/` membungkus situs ini sebagai Trusted Web Activity: isinya selalu mengikuti situs, jadi APK hanya perlu dibuat ulang kalau ikon, nama, atau alamatnya berubah. GitHub Actions **APK Android** merakitnya dengan secret `KUNCI_P12` (base64) dan `KUNCI_PASSWORD`. Naikkan `versionCode` di setiap rilis. `.well-known/assetlinks.json` harus tayang di situs utama supaya bilah alamat tersembunyi.
+
 ## Uji
-`node --test test/struk.test.mjs test/api.test.mjs test/app.test.mjs test/google.test.mjs`
+`node --test test/struk.test.mjs test/api.test.mjs test/app.test.mjs test/google.test.mjs test/android.test.mjs`
