@@ -6,6 +6,7 @@ import vm from 'node:vm';
 const KODE = new vm.Script(readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), { filename: 'sw.js' });
 const ASAL = 'https://cashlog.example';
 const HALAMAN = '/hapus-akun.html';
+const salin = x => JSON.parse(JSON.stringify(x)); // objek dari sw.js berasal dari konteks lain
 const html = readFileSync(new URL('..' + HALAMAN, import.meta.url), 'utf8');
 
 function pasang() {
@@ -13,7 +14,7 @@ function pasang() {
   const isi = new Map([['/', 'Cashlog utama'], [HALAMAN, html]]);
   const waktu = new Set();
   const sw = {
-    online: true, klaim: false, daftar, tersimpan, isi, waktu,
+    online: true, klaim: false, daftar, tersimpan, isi, waktu, notif: [], jendela: [], bukaJendela: [],
     jaringan: async r => { if (!sw.online) throw new TypeError('offline'); return new Response(isi.get(new URL(r.url).pathname)); },
     picu(n, e = {}) {
       let hasil; const janji = [];
@@ -29,7 +30,13 @@ function pasang() {
   };
   KODE.runInNewContext({
     URL, location: { origin: ASAL }, addEventListener: (n, f) => dengar.set(n, f),
-    skipWaiting() {}, clients: { claim: () => { sw.klaim = true; } },
+    skipWaiting() {},
+    registration: { showNotification: async (judul, opsi) => { sw.notif.push({ judul, opsi }); } },
+    clients: {
+      claim: () => { sw.klaim = true; },
+      matchAll: async () => sw.jendela,
+      openWindow: async url => { sw.bukaJendela.push(url); return {}; }
+    },
     caches: { open: async n => { daftar.set(n, tersimpan); return cache; }, keys: async () => [...daftar.keys()], delete: async n => daftar.delete(n) },
     fetch: (...a) => sw.jaringan(...a),
     setTimeout: f => { waktu.add(f); return f; }, clearTimeout: f => waktu.delete(f)
@@ -91,4 +98,51 @@ test('halaman publik menjelaskan penghapusan akun Cashlog tanpa login atau skrip
   for (const kata of ['transaksi', 'cadangan', 'foto', 'Tautan akun Google', 'sesi login', '15–60 menit', 'offline']) assert.ok(html.includes(kata), kata);
   assert.match(html, /href="\/">Buka Cashlog<\/a>/);
   assert.doesNotMatch(html, /noindex|<script|mailto:|placeholder/i);
+});
+
+test('event push selalu menampilkan notifikasi dan memakai teks cadangan saat isi rusak', async () => {
+  const sw = pasang();
+  await sw.picu('install').selesai;
+  assert.equal(sw.daftar.has('cashlog-2027-27'), true);
+
+  await sw.picu('push', { data: { json: () => ({ isi: 'Ada 2 tagihan jatuh tempo besok' }) } }).selesai;
+  await sw.picu('push', { data: { json: () => { throw new SyntaxError('rusak'); } } }).selesai;
+  await sw.picu('push', { data: null }).selesai;
+  await sw.picu('push', { data: { json: () => ({ isi: '   ' }) } }).selesai;
+
+  assert.equal(sw.notif.length, 4);
+  assert.deepEqual(salin(sw.notif[0]), {
+    judul: 'Cashlog',
+    opsi: { body: 'Ada 2 tagihan jatuh tempo besok', icon: '/icon-180.png', tag: 'cashlog-ingat', data: { url: '/?buka=hut' } }
+  });
+  for (const n of sw.notif.slice(1)) {
+    assert.equal(n.judul, 'Cashlog');
+    assert.equal(n.opsi.body, 'Ada tagihan yang perlu dicek');
+    assert.equal(n.opsi.tag, 'cashlog-ingat');
+    assert.deepEqual(salin(n.opsi.data), { url: '/?buka=hut' });
+  }
+});
+
+test('notificationclick memfokuskan jendela Cashlog yang ada atau membuka /?buka=hut', async () => {
+  const sw = pasang();
+  const aksi = [];
+  let ditutup = 0;
+  const notif = () => ({ close: () => { ditutup++; }, data: { url: '/?buka=hut' } });
+
+  // Jendela Cashlog terbuka: fokuskan lalu kirim postMessage({ buka: 'hut' }).
+  sw.jendela.push(
+    { url: ASAL + HALAMAN, focus: async () => aksi.push('salah'), postMessage: m => aksi.push(['msg-salah', m]) },
+    { url: ASAL + '/', focus: async () => aksi.push('fokus'), postMessage: m => aksi.push(['msg', m]) }
+  );
+  await sw.picu('notificationclick', { notification: notif() }).selesai;
+  assert.equal(ditutup, 1);
+  assert.deepEqual(salin(aksi), ['fokus', ['msg', { buka: 'hut' }]]);
+  assert.deepEqual(sw.bukaJendela, []);
+
+  // Tidak ada jendela Cashlog (hanya halaman publik/asal lain): buka jendela baru.
+  sw.jendela.length = 0;
+  sw.jendela.push({ url: ASAL + HALAMAN, focus: async () => aksi.push('salah'), postMessage: () => aksi.push('salah') });
+  await sw.picu('notificationclick', { notification: notif() }).selesai;
+  assert.equal(ditutup, 2);
+  assert.deepEqual(sw.bukaJendela, ['/?buka=hut']);
 });

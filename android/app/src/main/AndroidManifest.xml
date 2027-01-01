@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Trusted Web Activity: membuka aplikasi web lewat Chrome, tanpa kode sendiri. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <application android:label="Cashlog" android:icon="@mipmap/ic_launcher" android:allowBackup="false" android:supportsRtl="true">
         <meta-data android:name="asset_statements" android:resource="@string/asset_statements" />
         <activity android:name="com.google.androidbrowserhelper.trusted.LauncherActivity" android:exported="true" android:label="Cashlog" android:theme="@android:style/Theme.Translucent.NoTitleBar">
@@ -20,5 +21,15 @@
                 <data android:scheme="https" android:host="buku-uang-six.vercel.app" />
             </intent-filter>
         </activity>
+        <activity android:name="com.google.androidbrowserhelper.trusted.FocusActivity" />
+        <activity android:name="com.google.androidbrowserhelper.trusted.NotificationPermissionRequestActivity" />
+        <!-- Notifikasi dari web tampil atas nama Cashlog, bukan Chrome. -->
+        <service android:name="com.google.androidbrowserhelper.trusted.DelegationService" android:exported="true">
+            <meta-data android:name="android.support.customtabs.trusted.SMALL_ICON" android:resource="@drawable/ikon_notif" />
+            <intent-filter>
+                <action android:name="android.support.customtabs.trusted.TRUSTED_WEB_ACTIVITY_SERVICE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>
