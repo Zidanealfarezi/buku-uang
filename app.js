@@ -163,8 +163,12 @@ const nm=id=>S.akun[id]?.nama||'dompet terhapus';
 const txList=()=>Object.entries(S.tx).sort((a,b)=>(b[1].tgl||'').localeCompare(a[1].tgl||'')||(b[1].ts||0)-(a[1].ts||0));
 function kats(j){const x=(S.atur.kategori||{})[j]||[];const b=BASE[j];return b.length?[...b.slice(0,-1),...x.filter(k=>!b.includes(k)),'Lainnya']:[]}
 // Uang pokok pinjaman (netral) mengubah saldo, tapi bukan pemasukan atau pengeluaran.
-function rekap(pre){let i=0,o=0;const c={},ci={};for(const t of Object.values(S.tx)){if(t.netral||!(t.tgl||'').startsWith(pre))continue;const n=n0(t.jml),k=t.kat||'Lainnya';
+function rekap(pre,akhir='9'){let i=0,o=0;const c={},ci={};for(const t of Object.values(S.tx)){if(t.netral||!(t.tgl||'').startsWith(pre)||t.tgl>akhir)continue;const n=n0(t.jml),k=t.kat||'Lainnya';
   if(t.jenis==='in'){i+=n;ci[k]=(ci[k]||0)+n}if(t.jenis==='out'){o+=n;c[k]=(c[k]||0)+n}}return{i,o,c,ci}}
+// Batas belanja bulan ini yang sudah terpakai 80% atau lebih, dari yang paling parah.
+const batasTipis=()=>{const c=rekap(today().slice(0,7)).c;
+  return Object.entries(S.atur.batas||{}).map(([k,x])=>({k,b:n0(x),v:c[k]||0})).filter(x=>x.b&&x.v>=x.b*.8).sort((x,y)=>y.v/y.b-x.v/x.b)};
+const ketBatas=({b,v})=>v>b?'lewat '+rp(v-b):v===b?'sudah habis':'tinggal '+rp(b-v);
 let PAY={};
 function hitungBayar(){PAY={};for(const t of Object.values(S.tx))if(t.hut)PAY[t.hut]=(PAY[t.hut]||0)+n0(t.jml)}
 const terbayar=(id,d)=>d.lunas?n0(d.jml):n0(d.luar)+(PAY[id]||0);
@@ -237,6 +241,7 @@ function renderHome(){
   for(const{id,r,x}of J.slice(0,4))h+=baris(esc(r.nama),`${tglS(x)} · ${r.jenis==='in'?'+':'−'}${rp(r.jml)}`,`<button class="mini" data-lewat="${esc(id)}" data-x="${x}">Lewati</button><button class="mini g" data-rutin="${esc(id)}" data-x="${x}">Catat</button>`);
   for(const[id,d]of H.slice(0,3))h+=baris(esc(d.app),`${tempo(d)} · ${rp(sisa(id,d))}`,`<button class="mini g" data-pay="${esc(id)}">Bayar</button>`);
   if(H.length>3)h+=`<button class="pill more" data-go="hut">${H.length-3} tagihan lagi</button>`;
+  for(const x of batasTipis().slice(0,3))h+=baris(`Batas ${esc(x.k)} ${ketBatas(x)}`,`Terpakai ${rp(x.v)} dari ${rp(x.b)} bulan ini`,'<button class="mini" data-lapor>Lihat</button>');
   $('todo').innerHTML=h?`<div class="card">${h}</div>`:'';
   // yang perlu dicek selalu di atas, supaya hasil foto bertanggal lama tidak tersembunyi
   const L=txList(),C=L.filter(([,t])=>t.cek).slice(0,5),R=L.filter(([,t])=>!t.cek).slice(0,Math.max(4,10-C.length));
@@ -244,7 +249,10 @@ function renderHome(){
 }
 function geser(p,n){if(p.length===4)return String(+p+n);const d=new Date(+p.slice(0,4),+p.slice(5)-1+n,1);return ymd(d).slice(0,7)}
 function renderStat(){
-  const th=per==='tahun',r=rekap(cur),r0=rekap(geser(cur,-1)),y=cur.slice(0,4);
+  const th=per==='tahun',r=rekap(cur),lama=geser(cur,-1),y=cur.slice(0,4),
+    // Periode yang masih berjalan dibandingkan sampai tanggal yang sama, bukan dengan satu periode penuh.
+    T=today(),besok=dt(T);besok.setDate(besok.getDate()+1);
+  const jalan=T.startsWith(cur)&&ymd(besok).startsWith(cur),k1=jalan?rekap(cur,T):r,r0=rekap(lama,jalan?lama+T.slice(cur.length):undefined);
   $('pT').textContent=th?y:BULAN[+cur.slice(5)-1]+' '+y;
   let bars='',xs='',leg='';
   if(th){const M=[...Array(12)].map((_,k)=>rekap(y+'-'+String(k+1).padStart(2,'0'))),mx=Math.max(1,...M.flatMap(m=>[m.i,m.o]));
@@ -253,12 +261,13 @@ function renderStat(){
   else{const N=new Date(+y,+cur.slice(5),0).getDate(),V=Array(N+1).fill(0);for(const t of Object.values(S.tx))if(t.jenis==='out'&&!t.netral&&(t.tgl||'').startsWith(cur))V[+t.tgl.slice(8)]+=n0(t.jml);const mx=Math.max(1,...V);
     for(let k=1;k<=N;k++){const x=cur+'-'+String(k).padStart(2,'0');bars+=`<button data-hari="${x}" class="${x===today()?'hi':''}" aria-label="${k}: keluar ${rp(V[k])}"><i style="height:${V[k]/mx*100}%"></i></button>`;xs+=`<span>${k===1||k%5===0?k:''}</span>`}
 }
-  const lalu=th?'tahun lalu':'bulan lalu',df=r.o-r0.o;
+  const lalu=th?'tahun lalu':'bulan lalu',df=k1.o-r0.o;
   $('sum').innerHTML=`<div class="tri"><div><small>Masuk</small><b style="color:var(--in)">${rp(r.i)}</b></div><div><small>Keluar</small><b style="color:var(--out)">${rp(r.o)}</b></div><div><small>Selisih</small><b>${rp(r.i-r.o)}</b></div></div>
-  ${r0.o?`<p class="cmp">Keluar ${df===0?'sama dengan':rp(Math.abs(df))+(df>0?' lebih banyak dari ':' lebih sedikit dari ')}${lalu}</p>`:''}<div class="ch">${bars}</div><div class="chx">${xs}</div>${leg}`;
+  ${r0.o?`<p class="cmp">${jalan?'Sampai '+(th?tglS(T):'tanggal '+ +T.slice(8))+', keluar ':'Keluar '}${df===0?'sama dengan ':rp(Math.abs(df))+(df>0?' lebih banyak dari ':' lebih sedikit dari ')}${lalu}</p>`:''}<div class="ch">${bars}</div><div class="chx">${xs}</div>${leg}`;
   const B=th?{}:(S.atur.batas||{}),ks=[...new Set([...Object.keys(r.c),...Object.keys(B).filter(k=>B[k])])].sort((a,b)=>(r.c[b]||0)-(r.c[a]||0)),cm=Math.max(1,...Object.values(r.c));
+  const banding=k=>{const d=(k1.c[k]||0)-(r0.c[k]||0);return r0.o&&d?`<small class="bd">${d>0?'Naik':'Turun'} ${rp(Math.abs(d))} dari ${lalu}</small>`:''};
   $('catT').textContent='Pengeluaran per kategori';
-  $('cats2').innerHTML=(ks.length?ks.map(k=>{const v=r.c[k]||0,b=n0(B[k]),q=b?v/b:v/cm;return`<button class="catr${b&&v>b?' over':b&&q>=.8?' near':''}" data-batas="${esc(k)}"${th?' disabled':''}><div class="h"><span>${esc(k)}</span><span>${rp(v)}</span></div><div class="tr"><i style="width:${Math.min(100,q*100)}%"></i></div>${b?`<small>${v>b?'Lewat '+rp(v-b)+' dari batas ':'Sisa '+rp(b-v)+' dari batas '}${rp(b)}</small>`:''}</button>`}).join(''):'<p class="hint">Belum ada pengeluaran</p>')+(th?'':'<button type="button" class="pill more" data-batas="">+ Batas belanja</button>');
+  $('cats2').innerHTML=(ks.length?ks.map(k=>{const v=r.c[k]||0,b=n0(B[k]),q=b?v/b:v/cm;return`<button class="catr${b&&v>b?' over':b&&q>=.8?' near':''}" data-batas="${esc(k)}"${th?' disabled':''}><div class="h"><span>${esc(k)}</span><span>${rp(v)}</span></div><div class="tr"><i style="width:${Math.min(100,q*100)}%"></i></div>${b?`<small>${v>b?'Lewat '+rp(v-b)+' dari batas ':'Sisa '+rp(b-v)+' dari batas '}${rp(b)}</small>`:''}${banding(k)}</button>`}).join(''):'<p class="hint">Belum ada pengeluaran</p>')+(th?'':'<button type="button" class="pill more" data-batas="">+ Batas belanja</button>');
   renderRiw();
 }
 const FIL={semua:['Semua',()=>1],cek:['Perlu dicek',t=>t.cek],kode:['Ada kode',t=>t.kode||t.resi],foto:['Ada foto',t=>rujukan(t).length]};
@@ -422,7 +431,9 @@ $('form').addEventListener('submit',e=>{e.preventDefault();if($('save').disabled
   for(const k of['dari','ke','kat','cek','kode','album'])delete t[k];if(album.length)t.album=[...album];buangFoto(baruUp.filter(f=>!album.includes(f)));baruUp=[];if(kode)t.kode=kode;
   if(type==='out'){t.dari=$('from').value;t.kat=cat}else if(type==='in'){t.ke=$('from').value;t.kat=cat}else{t.dari=$('from').value;t.ke=$('to').value}
   ls.set(prefDompet(type),$('from').value);
-  const baru=!editId;closeAdd();put('tx',id,t);if(baru)go('home');toast('Tersimpan')});
+  const baru=!editId;closeAdd();put('tx',id,t);if(baru)go('home');
+  const tipis=type==='out'&&!t.netral&&t.tgl.startsWith(today().slice(0,7))&&batasTipis().find(x=>x.k===t.kat);
+  toast(tipis?`Tersimpan. Batas ${tipis.k} ${ketBatas(tipis)}`:'Tersimpan')});
 $('delB').addEventListener('click',()=>{const id=editId;closeAdd();hapusTx(id)});
 function hapusTx(id){const o=[{col:'tx',id,obj:null}],b=[{col:'tx',id,obj:S.tx[id]}];
   for(const[h,d]of Object.entries(S.hutang))if(d.txId===id){const x={...d,lunas:false};delete x.txId;o.push({col:'hutang',id:h,obj:x});b.push({col:'hutang',id:h,obj:d})}
@@ -506,7 +517,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
   else if(d.ok){const t={...S.tx[d.ok]};delete t.cek;put('tx',d.ok,t)}
   else if(d.rutin)catatRutin(d.rutin,d.x);else if(d.lewat)catatRutin(d.lewat,d.x,1);
   else if(d.pay)formBayar(d.pay);else if(d.pak)formPaket(d.pak);else if(d.psampai)formSampai(d.psampai);else if('pbaru'in d)formPaket();else if(d.psemua)formBayarSemua(d.psemua);else if(d.hut)formHutang(d.hut);else if(d.bbayar)batalBayar(d.bbayar);
-  else if(d.go)go(d.go);else if('mulai'in d)formMulai();else if('semua'in d){filt='semua';hariF='';renderRiw();go('stat');$('fil').scrollIntoView({block:'center'})}
+  else if(d.go)go(d.go);else if('lapor'in d){setPer('bulan',today().slice(0,7));go('stat')}else if('mulai'in d)formMulai();else if('semua'in d){filt='semua';hariF='';renderRiw();go('stat');$('fil').scrollIntoView({block:'center'})}
   else if(d.fil){filt=d.fil;hariF='';showN=30;renderRiw()}else if(b.id==='moreB'){showN+=30;renderRiw()}
   else if('hari'in d){hariF=d.hari;filt='semua';renderRiw();if(hariF)$('fil').scrollIntoView({block:'start',behavior:'smooth'})}else if(d.bln)setPer('bulan',d.bln);
   else if('batas'in d)formBatas(d.batas);else if(d.h){hutV=d.h;renderHut()}
