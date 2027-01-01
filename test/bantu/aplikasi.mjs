@@ -236,5 +236,5 @@ export function buka(server, { ls = new Penyimpanan(), masuk = 'budi', jam, kunc
   KODE.runInNewContext(g);
   return tab;
 }
-function locks() { let ekor = Promise.resolve(); return { request: (_, f) => { const p = ekor.then(f); ekor = p.catch(() => {}); return p; } }; }
+function locks() { const ekor = new Map(); return { request: (n, f) => { const p = (ekor.get(n) || Promise.resolve()).then(f); ekor.set(n, p.catch(() => {})); return p; } }; }
 export const tenang = () => tunggu(25);

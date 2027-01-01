@@ -378,3 +378,20 @@ test('operasi langganan berjalan berurutan saat keluar terjadi di tengah sinkron
   assert.deepEqual(push.log.map(x => x.aksi), ['unsubscribe']);
   assert.equal(server.ingatReq().filter(p => p.metode === 'POST').length, 0);
 });
+test('tab lama tidak menyalakan lagi pengingat yang dimatikan, dan tidak mendaftar untuk akun yang sudah keluar', async () => {
+  const server = new Server(), ls = new Penyimpanan(); ls.setItem('bukuUang.ingat.budi', 'true');
+  const push = buatPush({ izin: 'granted' }), o = { ls, nav: push.nav, tambahan: push.tambahan }, t1 = buka(server, o); await tenang(); const t2 = buka(server, o); await tenang();
+  await Promise.all([t1.$('ingatB').picu('click'), t2.jendela.picu('online')]); await tenang();
+  assert.equal(push.sub, null); assert.equal(ls.getItem('bukuUang.ingat.budi'), null);
+  ls.setItem('bukuUang.ingat.budi', 'true'); ls.setItem('bukuUang.me', JSON.stringify({ username: 'ani', name: 'ani' })); server.permintaan.length = 0;
+  await t2.$('ingatB').picu('click'); await tenang(); assert.equal(server.ingatReq().filter(p => p.body?.mode === 'pasang').length, 0);
+});
+test('keluar dari akun lama tidak mencabut pengingat akun lain yang sudah masuk', async () => {
+  const server = new Server(), ls = new Penyimpanan(); ls.setItem('bukuUang.ingat.budi', 'true'); const push = buatPush({ izin: 'granted' }), tab = buka(server, { ls, nav: push.nav, tambahan: push.tambahan }); await tenang();
+  let lepas; server.locks.request('bukuUang.ingat', () => new Promise(r => { lepas = r; })); await tenang(); await tab.$('logout').picu('click'); await tenang();
+  ls.setItem('bukuUang.me', JSON.stringify({ username: 'ani', name: 'ani' })); ls.setItem('bukuUang.ingat.ani', 'true'); lepas(); await tenang(); assert.ok(push.sub);
+});
+test('sinkronisasi yang gagal terlihat di kartu dan dicoba lagi saat internet kembali', async () => {
+  const server = new Server(), ls = new Penyimpanan(); ls.setItem('bukuUang.ingat.budi', 'true'); server.online = false; const push = buatPush({ izin: 'granted' }), tab = buka(server, { ls, nav: push.nav, tambahan: push.tambahan }); await tenang();
+  assert.match(tab.$('iStatus').textContent, /Belum tersambung/); server.online = true; await tab.jendela.picu('online'); await tenang(); assert.match(tab.$('iStatus').textContent, /^Aktif/); assert.ok(push.sub);
+});

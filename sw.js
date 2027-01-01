@@ -28,7 +28,7 @@ addEventListener('notificationclick',e=>{
   e.waitUntil(clients.matchAll({type:'window',includeUncontrolled:true}).then(async list=>{
     const w=list.filter(c=>{try{const u=new URL(c.url);return u.origin===location.origin&&(u.pathname==='/'||u.pathname==='/index.html')}catch(err){return false}});
     const ada=w.find(c=>c.focused)||w[0];
-    if(ada){try{if(ada.focus)await ada.focus()}catch(err){}ada.postMessage?.({buka:'hut'});return}
+    if(ada)try{await ada.focus();ada.postMessage({buka:'hut'});return}catch(err){} // gagal difokuskan: buka jendela baru
     return clients.openWindow('/?buka=hut');
   }));
 });

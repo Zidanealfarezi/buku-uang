@@ -21,6 +21,8 @@
                 <data android:scheme="https" android:host="buku-uang-six.vercel.app" />
             </intent-filter>
         </activity>
+        <activity android:name="com.google.androidbrowserhelper.trusted.FocusActivity" />
+        <activity android:name="com.google.androidbrowserhelper.trusted.NotificationPermissionRequestActivity" />
         <!-- Notifikasi dari web tampil atas nama Cashlog, bukan Chrome. -->
         <service android:name="com.google.androidbrowserhelper.trusted.DelegationService" android:exported="true">
             <meta-data android:name="android.support.customtabs.trusted.SMALL_ICON" android:resource="@drawable/ikon_notif" />

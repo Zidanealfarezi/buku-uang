@@ -1018,9 +1018,10 @@ function samaKunci(a,b){if(!a||!b)return false;
   if(x.length!==b.length)return false;for(let i=0;i<x.length;i++)if(x[i]!==b[i])return false;return true}
 function dataSub(sub){const j=sub?.toJSON?sub.toJSON():sub;return j?.endpoint&&j?.keys?.p256dh&&j?.keys?.auth?{endpoint:j.endpoint,keys:{p256dh:j.keys.p256dh,auth:j.keys.auth}}:null}
 function zonaKini(){try{return Intl.DateTimeFormat().resolvedOptions().timeZone||'Asia/Jakarta'}catch(e){return'Asia/Jakarta'}}
-let ingatQ=Promise.resolve(),ingatSibuk=null,mauHut=false;
-// Semua operasi langganan dijalankan berurutan supaya keluar, masuk, dan pasang tidak saling menimpa.
-function antreIngat(fn){const p=ingatQ.then(fn,fn);ingatQ=p.catch(()=>{});return p}
+let ingatQ=Promise.resolve(),ingatSibuk=null,ingatGagal=null,mauHut=false;
+// Semua operasi langganan berurutan, juga antartab, karena satu browser hanya punya satu langganan.
+function antreIngat(fn){if(navigator.locks)return navigator.locks.request('bukuUang.ingat',fn);const p=ingatQ.then(fn,fn);ingatQ=p.catch(()=>{});return p}
+const akunKini=s=>s===sesi&&ls.get('bukuUang.me')?.username===s.u; // tab lama bisa masih memegang akun yang sudah keluar
 function cekBukaHut(){const p=new URLSearchParams(location.search);if(p.get('buka')!=='hut')return;mauHut=true;p.delete('buka');const s=p.toString();history.replaceState(null,'',s?'/?'+s:'/')}
 function bukaHut(){if(!TOKEN){mauHut=true;return}if(sesi.sedangHapus)return;mauHut=false;hutV='aku';renderHut();go('hut')}
 cekBukaHut();
@@ -1035,10 +1036,11 @@ function renderIngat(){
     $('iStatus').textContent='Izin notifikasi diblokir. Aktifkan izin notifikasi untuk Cashlog di setelan browser atau HP.';
     $('ingatB').hidden=false;$('ingatB').textContent=aktif?'Matikan pengingat':'Aktifkan pengingat';$('ingatB').disabled=sibuk||!aktif;$('ingatUji').hidden=true;return}
   const nyala=aktif&&izin==='granted';
-  $('iStatus').textContent=nyala?'Aktif di perangkat ini. Mengingatkan tagihan yang mendekati atau lewat jatuh tempo tanpa menampilkan nama atau jumlahnya.':'Ingatkan tagihan yang mendekati atau lewat jatuh tempo di perangkat ini.';
-  $('ingatB').hidden=false;$('ingatB').textContent=nyala?'Matikan pengingat':'Aktifkan pengingat';$('ingatB').disabled=sibuk;
+  $('iStatus').textContent=nyala&&ingatGagal===sesi?'Belum tersambung ke server. Dicoba lagi saat ada internet.':nyala?'Aktif di perangkat ini. Mengingatkan tagihan yang mendekati atau lewat jatuh tempo tanpa menampilkan nama atau jumlahnya.':'Ingatkan tagihan yang mendekati atau lewat jatuh tempo di perangkat ini.';
+  $('ingatB').hidden=false;$('ingatB').textContent=sibuk?'Menyiapkan…':nyala?'Matikan pengingat':'Aktifkan pengingat';$('ingatB').disabled=sibuk;
   $('ingatUji').hidden=!nyala;$('ingatUji').disabled=sibuk}
 async function kirimPasang(s,baru){
+  if(!akunKini(s))return false;
   const r=await api('/api/ingat',{},25000,s);if(s!==sesi)return false;
   const kunci=r?.kunci;if(!kunci)throw{pesan:'Pengingat belum siap di server'};
   const key=dariB64u(kunci);
@@ -1069,10 +1071,11 @@ function sinkronIngat(){
   const s=sesi;if(!TOKEN||!s.u||s.sedangHapus||!bisaPush()||!ingatAktif(s.u)||Notification.permission!=='granted')return Promise.resolve();
   return antreIngat(async()=>{
     if(s!==sesi||s.sedangHapus||!TOKEN||!ingatAktif(s.u)||Notification.permission!=='granted')return;
-    try{await kirimPasang(s,false)}catch(e){}
+    try{if(await kirimPasang(s,false))ingatGagal=null}catch(e){if(s===sesi)ingatGagal=s}
     if(s===sesi)renderIngat()})}
 function ingatKeluar(lepas){renderIngat();if(!lepas||!bisaPush())return;
-  antreIngat(async()=>{try{const reg=await swAda(),sub=reg?await reg.pushManager.getSubscription():null;if(sub)await sub.unsubscribe()}catch(e){}})}
+  // Akun lain yang sudah masuk dan menyalakan pengingat memakai langganan yang sama.
+  antreIngat(async()=>{try{if(ingatAktif(ls.get('bukuUang.me')?.username))return;const reg=await swAda(),sub=reg?await reg.pushManager.getSubscription():null;if(sub)await sub.unsubscribe()}catch(e){}})}
 $('ingatB').addEventListener('click',async()=>{
   const s=sesi;if(!TOKEN||!s.u||s.sedangHapus||!bisaPush()||ingatSibuk===s)return;
   const izin0=Notification.permission,aktif=ingatAktif(s.u);
@@ -1087,7 +1090,7 @@ $('ingatB').addEventListener('click',async()=>{
   if(izin!=='granted'){if(ingatSibuk===s)ingatSibuk=null;renderIngat();toast(izin==='denied'?'Izin notifikasi diblokir. Aktifkan di setelan browser atau HP':'Izin notifikasi belum diberikan');return}
   await antreIngat(async()=>{
     try{if(s!==sesi||s.sedangHapus)return;
-      if(await kirimPasang(s,true)){if(ls.set(kunciIngat(s.u),true))toast('Pengingat aktif');else toast('Penyimpanan HP penuh. Pengingat belum tersimpan')}}
+      if(await kirimPasang(s,true)){ingatGagal=null;if(ls.set(kunciIngat(s.u),true))toast('Pengingat aktif');else toast('Penyimpanan HP penuh. Pengingat belum tersimpan')}}
     catch(e){if(s!==sesi||e?.code==='sesi'||e?.code==='login')return;toast(e?.pesan||'Gagal mengaktifkan pengingat. Cek internet, lalu coba lagi')}
     finally{if(ingatSibuk===s){ingatSibuk=null;renderIngat()}}})});
 $('ingatUji').addEventListener('click',()=>{
@@ -1106,6 +1109,7 @@ $('ingatUji').addEventListener('click',()=>{
       else toast(e?.pesan||'Gagal mengirim contoh. Cek internet, lalu coba lagi')}
     finally{if(ingatSibuk===s){ingatSibuk=null;renderIngat()}}})});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&TOKEN)renderIngat()});
+addEventListener('online',()=>{if(ingatGagal&&ingatGagal===sesi)sinkronIngat()});
 // Antrean yang belum terkirim sengaja tidak dihapus: dikirim setelah pemiliknya masuk lagi.
 // Tab lain mungkin sudah masuk dengan sesi baru; sesi itu tidak ikut dihapus.
 function signOut(msg,keluar){let simpan='';try{simpan=localStorage.getItem('bukuUang.token')||''}catch(e){}

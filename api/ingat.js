@@ -1,5 +1,5 @@
 import { generateRequestDetails } from 'web-push';
-import { timingSafeEqual } from 'node:crypto';
+import { timingSafeEqual, ECDH } from 'node:crypto';
 import { guard, liveUser, isLive, loadData, allowAttempts, pushKeys, pushEndpoint, savePush, readPush, dropPush, claimPush, allPushes, AUTH_DEAD } from './_lib.js';
 
 export const config = { maxDuration: 60 };
@@ -47,7 +47,8 @@ function isCron(req) {
   return secret.length >= 16 && got.length === want.length && timingSafeEqual(got, want);
 }
 const bytes = (s, n) => typeof s === 'string' && /^[A-Za-z0-9_-]+=*$/.test(s) && s.length < 200 && Buffer.from(s, 'base64url').length === n;
-const validSub = s => !!s && pushEndpoint(s.endpoint) && bytes(s.keys?.p256dh, 65) && bytes(s.keys?.auth, 16);
+const onCurve = s => { try { return !!ECDH.convertKey(Buffer.from(s, 'base64url'), 'prime256v1'); } catch { return false; } };
+const validSub = s => !!s && pushEndpoint(s.endpoint) && bytes(s.keys?.p256dh, 65) && onCurve(s.keys.p256dh) && bytes(s.keys?.auth, 16);
 function validZone(z) { if (typeof z !== 'string' || z.length > 64) return false; try { new Intl.DateTimeFormat('en', { timeZone: z }); return true; } catch { return false; } }
 
 /** 'ok', 'mati' when the device no longer accepts messages, or 'gagal'. Never follows redirects: the address comes from a client. */
@@ -84,17 +85,22 @@ export function dueText(d, today) {
 }
 async function remindUser(u, pushes, hitung) {
   const user = await liveUser(u); let data;
-  for (const { endpoint, path } of pushes) {
-    const push = await readPush(u, endpoint, path); if (!push) continue;
-    const s = push.data;
-    if (!isLive(user, s)) { await dropPush(u, s.endpoint, push.etag); hitung.dibuang++; continue; }
-    const today = dayIn(s.zona); if (s.kirim === today) continue;
-    const isi = dueText(data ??= await loadData(u), today); if (!isi) continue;
-    // Marked before sending: Vercel may run a schedule twice, and a missed day is better than two alerts.
-    const etag = await claimPush(u, push, today); if (!etag) continue;
-    const hasil = await send(s, isi); hitung[hasil]++;
-    if (hasil === 'mati') await dropPush(u, s.endpoint, etag);
-  }
+  const satu = async ({ path, lama }) => {
+    for (let i = 0; i < 3; i++) {
+      const push = await readPush(u, '', path); if (!push) return;
+      const s = push.data;
+      if (lama || !isLive(user, s)) { await dropPush(u, s.endpoint, push.etag); hitung.dibuang++; return; }
+      const today = dayIn(s.zona); if (s.kirim === today) return;
+      const isi = dueText(await (data ??= loadData(u)), today); if (!isi) return;
+      // Marked before sending: Vercel may run a schedule twice, and a missed day is better than two alerts.
+      const etag = await claimPush(u, push, today); if (!etag) continue; // the device registered again meanwhile
+      if (!isLive(await liveUser(u), s)) return dropPush(u, s.endpoint, etag); // logged out or deleted meanwhile
+      const hasil = await send(s, isi); hitung[hasil]++;
+      if (hasil === 'mati') await dropPush(u, s.endpoint, etag);
+      return;
+    }
+  };
+  for (const r of await Promise.allSettled(pushes.map(satu))) if (r.status === 'rejected') { hitung.galat++; console.error(r.reason); }
 }
 async function runDaily(res) {
   const hitung = { ok: 0, mati: 0, gagal: 0, dibuang: 0, galat: 0 };

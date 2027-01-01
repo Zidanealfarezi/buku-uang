@@ -413,7 +413,7 @@ const pushPath = (u, endpoint) => PUSH + u + '/' + pushName(endpoint);
 const PUSH_HOST = /^(?:fcm\.googleapis\.com|android\.googleapis\.com|jmt17\.google\.com|(?:[a-z0-9-]+\.)*push\.services\.mozilla\.com|(?:[a-z0-9-]+\.)*push\.apple\.com|(?:[a-z0-9-]+\.)*notify\.windows\.com)$/;
 export function pushEndpoint(x) {
   if (typeof x !== 'string' || x.length > 1000) return false;
-  try { const a = new URL(x); return a.protocol === 'https:' && !a.port && !a.username && !a.password && PUSH_HOST.test(a.hostname); } catch { return false; }
+  try { const a = new URL(x); return a.href === x && !x.includes('#') && a.protocol === 'https:' && !a.port && !a.username && !a.password && PUSH_HOST.test(a.hostname); } catch { return false; }
 }
 /** The VAPID pair is derived from the session key, so there is no extra secret to install. */
 export function pushKeys() {
@@ -427,6 +427,8 @@ export async function savePush(session, push) {
   let written;
   for (let i = 0; !written; i++) {
     const old = await readBlob(path);
+    // After the read: a late request of an ended session must not replace, or then discard, a newer registration.
+    if (!isLive(await getUser(u), session)) throw AUTH_DEAD;
     const same = old?.data.account === account && old.data.kirim ? { kirim: old.data.kirim } : {};
     try { written = await writeJson(path, { ...push, sid, account, v, exp, ...same }, old ? { etag: old.etag } : { overwrite: false }); }
     catch (e) { if (i >= 3) throw e; await new Promise(r => setTimeout(r, 50 + Math.random() * 100 * (i + 1))); }
@@ -440,20 +442,25 @@ export async function savePush(session, push) {
 }
 export const readPush = (u, endpoint, path = pushPath(u, endpoint)) => readBlob(path);
 export async function dropPush(u, endpoint, etag) {
-  const path = pushPath(u, endpoint), info = etag ? { etag } : await blobInfo(path);
-  if (info) await deleteVersion(path, etagOf(info));
+  const path = pushPath(u, endpoint);
+  if (etag) return void await deleteVersion(path, etag);
+  for (let i = 0; i < 4; i++) { const info = await blobInfo(path); if (!info || await deleteVersion(path, etagOf(info))) return; }
+  throw new Error('push kept changing');
 }
 /** Returns the new ETag, or null when another run or device update came first. */
 export async function claimPush(u, { data, etag }, day) {
   try { return etagOf(await writeJson(pushPath(u, data.endpoint), { ...data, kirim: day }, { etag })); }
   catch (e) { if (e instanceof BlobPreconditionFailedError) return null; throw e; }
 }
-/** username -> its stored devices */
+/** username -> its stored devices. A browser has one owner: when two accounts registered it, the older one is marked. */
 export async function allPushes() {
-  const out = new Map();
-  for await (const page of blobPages(PUSH)) for (const { pathname } of page) {
-    const [u, name] = pathname.slice(PUSH.length).split('/');
-    if (name && USERNAME.test(u)) out.set(u, [...(out.get(u) || []), { path: pathname }]);
+  const out = new Map(), newest = new Map();
+  for await (const page of blobPages(PUSH)) for (const b of page) {
+    const [u, name] = b.pathname.slice(PUSH.length).split('/');
+    if (!name || !USERNAME.test(u)) continue;
+    const item = { path: b.pathname, waktu: when(b) }, other = newest.get(name);
+    if (!other || other.waktu < item.waktu) { if (other) other.lama = true; newest.set(name, item); } else item.lama = true;
+    out.set(u, [...(out.get(u) || []), item]);
   }
   return out;
 }

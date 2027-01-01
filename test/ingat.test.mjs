@@ -80,8 +80,8 @@ test('sesi yang berakhir saat memasang tidak meninggalkan langganan', async () =
 });
 test('alamat asing, kunci rusak, dan zona salah', async () => {
   const t = await daftar(), p = perangkat();
-  for (const e of ['http://fcm.googleapis.com/x', 'https://contoh.com/x', 'https://fcm.googleapis.com.contoh.com/', 'https://contoh.com/fcm.googleapis.com', 'https://fcm.googleapis.com:8443/', 'https://a@fcm.googleapis.com/', 'https://127.0.0.1/', 'https://evilpush.apple.com/', 5, null]) assert.equal((await pasang(t, { sub: { ...p.sub, endpoint: e } })).status, 400, String(e));
-  for (const keys of [undefined, {}, { ...p.sub.keys, auth: 'AAAA' }, { ...p.sub.keys, p256dh: '!' }]) assert.equal((await pasang(t, { sub: { ...p.sub, keys } })).status, 400);
+  for (const e of ['http://fcm.googleapis.com/x', 'https://contoh.com/x', 'https://fcm.googleapis.com.contoh.com/', 'https://contoh.com/fcm.googleapis.com', 'https://fcm.googleapis.com:8443/', 'https://a@fcm.googleapis.com/', p.sub.endpoint + '#b', 'https://127.0.0.1/', 'https://evilpush.apple.com/', 5, null]) assert.equal((await pasang(t, { sub: { ...p.sub, endpoint: e } })).status, 400, String(e));
+  for (const keys of [undefined, {}, { ...p.sub.keys, auth: 'AAAA' }, { ...p.sub.keys, p256dh: '!' }, { ...p.sub.keys, p256dh: Buffer.alloc(65, 4).toString('base64url') }]) assert.equal((await pasang(t, { sub: { ...p.sub, keys } })).status, 400);
   for (const e of ['https://web.push.apple.com/x', 'https://updates.push.services.mozilla.com/x', 'https://wns2-sg2p.notify.windows.com/x']) assert.equal((await pasang(t, { sub: { ...p.sub, endpoint: e } })).status, 200, e);
   await pasang(t, p, 'Bukan/Zona'); assert.ok(langganan().every(k => baca(k).zona === 'Asia/Jakarta'));
 });
@@ -104,4 +104,22 @@ test('lepas menghapus hanya milik sendiri, dan paling banyak 10 perangkat', asyn
 test('hari dihitung menurut zona perangkat', async t => {
   t.mock.method(Date, 'now', () => Date.UTC(2027, 2, 10, 0)); const tok = await daftar(); // 07.00 di Jakarta, masih 9 Maret di Honolulu
   await pasang(tok, perangkat('a')); await pasang(tok, perangkat('b'), 'Pacific/Honolulu'); isiData({ a: { jml: 1, tgl: '2027-03-11' } }); await jadwal(); assert.deepEqual(terkirim.map(x => x.url.at(-1)), ['a']);
+});
+test('satu browser dengan dua akun hanya mengingatkan akun yang terakhir mendaftar', async () => {
+  const t = await daftar(), t2 = await daftar('lain'), p = perangkat(); await pasang(t, p); await pasang(t2, p); isiData({ a: hutang(0) }); isiData({ a: hutang(1) }, {}, 'lain');
+  const r = await jadwal(); assert.equal(r.body.dibuang, 1); assert.equal(terkirim.length, 1); assert.match(buka(p, terkirim[0]).isi, /besok/); assert.deepEqual(langganan().map(k => k.split('/')[2]), ['lain']);
+});
+test('akun yang mulai dihapus setelah klaim tidak dikirimi', async () => {
+  const t = await daftar(); await pasang(t, perangkat()); isiData({ a: hutang(0) }); const U = 'bukuuang/users/budi.json'; sebelumTulis = p => { if (p.startsWith('bukuuang/push/')) taruh(U, { ...baca(U), deleting: Date.now() }); };
+  await jadwal(); assert.equal(terkirim.length, 0); assert.equal(langganan().length, 0);
+});
+test('perangkat yang mendaftar ulang saat jadwal berjalan tetap diingatkan sekali', async () => {
+  const t = await daftar(); await pasang(t, perangkat()); isiData({ a: hutang(0) }); let n = 0; sebelumTulis = p => { if (p.startsWith('bukuuang/push/') && !n++) taruh(p, baca(p)); };
+  const r = await jadwal(); assert.equal(r.body.ok, 1); assert.equal(terkirim.length, 1); await jadwal(); assert.equal(terkirim.length, 1);
+});
+test('permintaan lama dari sesi yang berakhir tidak menghapus pendaftaran baru', async () => {
+  const t = await daftar(), p = perangkat(), baru = (await minta(auth, { token: t, body: { mode: 'ganti', password: 'kata-sandi', baru: 'kata-sandi-2' } })).body.token; await pasang(baru, p); const isi = baca(langganan()[0]);
+  assert.equal((await pasang(t, p)).status, 401); assert.deepEqual(baca(langganan()[0]), isi);
+  const asli = 'bukuuang/users/budi.json', u = baca(asli); let n = 0; sebelumTulis = k => { if (k.startsWith('bukuuang/push/') && !n++) { taruh(asli, { ...u, v: u.v + 1 }); taruh(k, { ...isi, v: u.v + 1 }); } };
+  assert.equal((await pasang(baru, p)).status, 401); assert.equal(baca(langganan()[0]).v, u.v + 1);
 });
