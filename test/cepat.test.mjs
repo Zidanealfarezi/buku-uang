@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import '../struk.js';
 import { Server, buka, tenang } from './bantu/aplikasi.mjs';
@@ -74,4 +75,13 @@ test('tidak tampil saat mengubah catatan, dan Enter tidak langsung menyimpan', a
 test('app.js baru tetap berjalan dengan index.html tanpa kolom catat cepat', async () => {
   const s = new Server({ akun: AKUN }), t = buka(s, { tanpa: ['cepat', 'cepatBox'] }); await tenang(); await t.catat(5000, 'biasa'); await tenang();
   assert.equal(Object.values(s.data.budi.tx)[0].ket, 'biasa');
+});
+test('HP tanpa lookbehind (iOS di bawah 16.4) hanya kehilangan kolom catat cepat', async () => {
+  const sumber = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
+  for (const nama of ['jml', 'isi', 'pindah']) assert.ok(sumber.includes(nama + ':new RegExp(String.raw`'), nama);
+  const literal = sumber.split('\n').filter(b => !/^(?:\/\/|let RX=|  isi:|  pindah:|const KATA=)/.test(b)).join('\n');
+  assert.doesNotMatch(literal, /\(\?<[!=]/, 'lookbehind harus dibuat lewat new RegExp di dalam try');
+  class Lama extends RegExp { constructor(p, f) { if (String(p).includes('(?<')) throw new SyntaxError('invalid group specifier name'); super(p, f); } }
+  const s = new Server({ akun: AKUN }), t = buka(s, { tambahan: { RegExp: Lama } }); await tenang(); await t.$('addB').picu('click');
+  assert.equal(t.$('cepatBox').hidden, true); await t.catat(5000, 'biasa'); await tenang(); assert.equal(Object.values(s.data.budi.tx)[0].ket, 'biasa');
 });

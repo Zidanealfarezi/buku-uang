@@ -400,6 +400,10 @@ $('pPrev').addEventListener('click',()=>setPer(per,geser(cur,-1)));$('pNext').ad
 $('q').addEventListener('input',()=>{showN=30;renderRiw()});
 
 /* ---------- catat cepat lewat teks ---------- */
+// iOS di bawah 16.4 tidak mengenal (?<!…). Sebagai literal, satu saja membuat seluruh app.js gagal dimuat.
+let RX=null;try{RX={jml:new RegExp(String.raw`(?<![\p{L}\d.,])(rp\.?\s*)?(\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d+)?)(?:\s*(rb|ribu|k|jt|juta))?(?:\s*(\d{1,3})\s*(?:rb|ribu))?(?![\p{L}\d]|[.,]\d)`,'giu'),
+  isi:new RegExp(String.raw`(?<!\p{L})(?:top\s?up|isi\s+saldo|isi|tarik)\s*$`,'iu'),
+  pindah:new RegExp(String.raw`(?<!\p{L})(?:pindah(?:kan|in)?|transfer|tf|top\s?up|isi\s+saldo|tarik\s+tunai|setor|nabung|tabung)(?!\p{L})`,'iu')}}catch(e){}
 const KATA=x=>new RegExp('(?<![\\p{L}\\d])(?:'+x+')(?![\\p{L}\\d])','iu'),ESC=x=>x.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
 const SLANG={goceng:5e3,ceban:1e4,noban:2e4,gocap:5e4,cepek:1e5,sejuta:1e6},KALI={rb:1e3,ribu:1e3,k:1e3,jt:1e6,juta:1e6};
 const BLNRE='jan(?:uari)?|feb(?:ruari)?|mar(?:et)?|apr(?:il)?|mei|juni?|juli?|agu(?:stus)?|agt|sep(?:t|tember)?|okt(?:ober)?|nov(?:ember)?|des(?:ember)?';
@@ -419,7 +423,7 @@ function tglTeks(s){const t=today(),maju=n=>{const d=dt(t);d.setDate(d.getDate()
   return['',s]}
 // Jumlah bertanda (15rb, Rp, 15.000) menang atas angka polos; "2 ayam" atau "5kg" tidak dianggap uang.
 function jmlTeks(s){const C=[],tambah=(m,n,kuat)=>{n=Math.round(n);if(n>0&&n<1e12)C.push({n,kuat,i:m.index,l:m[0].length})};
-  for(const m of s.matchAll(/(?<![\p{L}\d.,])(rp\.?\s*)?(\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d+)?)(?:\s*(rb|ribu|k|jt|juta))?(?:\s*(\d{1,3})\s*(?:rb|ribu))?(?![\p{L}\d]|[.,]\d)/giu)){
+  for(const m of s.matchAll(RX.jml)){
     const u=m[3]?.toLowerCase(),titik=/^\d{1,3}([.,]\d{3})+$/.test(m[2]),bulat=+m[2].replace(/\D/g,''),desimal=+m[2].replace(',','.');
     if(m[4]&&KALI[u]!==1e6)continue;
     if(u)tambah(m,(KALI[u]===1e6&&!isNaN(desimal)||!titik?desimal:bulat)*KALI[u]+(m[4]?m[4]*1e3:0),1);
@@ -442,7 +446,6 @@ function dompetTeks(s){const L=akunSorted(),nama=new Map(),tambah=(k,id)=>nama.s
     if(m){out.push({id,depan:(m[1]||'').toLowerCase(),i:m.index});s=s.slice(0,m.index)+' '.repeat(m[0].length)+s.slice(m.index+m[0].length)}}
   return{L:out.sort((a,b)=>a.i-b.i),sisa:s,awal}}
 const MASUK=/^\s*(?:\+|(?:gaji(?:an)?|terima|dapa?et?|dapat|(?:uang\s+)?masuk|uang\s+mingguan|bonus|thr|refund|cashback|komisi|kiriman|dikasih|dikirim|jual|(?:transfer|tf)\s+dari)(?!\p{L}))/iu;
-const ISI=/(?<!\p{L})(?:top\s?up|isi\s+saldo|isi|tarik)\s*$/iu,PINDAH=/(?<!\p{L})(?:pindah(?:kan|in)?|transfer|tf|top\s?up|isi\s+saldo|tarik\s+tunai|setor|nabung|tabung)(?!\p{L})/iu;
 const ABAI=new Set(['bayar','beli','buat','untuk','dan','yang','sama','dari','uang']);
 // Kategori dari catatan sebelumnya, lalu nama kategori di teks, lalu kamus pembaca struk.
 function katTeks(j,ket){const K=kats(j),q=ket.toLowerCase().trim(),kata=x=>new Set(String(x||'').toLowerCase().split(/[^\p{L}\d]+/u).filter(w=>w.length>2&&!ABAI.has(w))),W=kata(q);
@@ -457,15 +460,15 @@ function katTeks(j,ket){const K=kats(j),q=ket.toLowerCase().trim(),kata=x=>new S
   const kamus=j==='out'&&globalThis.parseStruk?.(q,today()).kategori;return K.includes(kamus)?kamus:'Lainnya'}
 function bacaCepat(teks){let[tgl,s]=tglTeks(' '+teks.replace(/\s+/g,' ')+' ');const plus=/^\s*\+/.test(s);let jml;[jml,s]=jmlTeks(s);
   const d=dompetTeks(s),[a,b]=d.L,o={jenis:plus||MASUK.test(s)?'in':'out',jml,tgl,dari:'',ke:'',ket:''};
-  if(a&&b&&(b.depan==='ke'||a.depan==='ke'||PINDAH.test(s))){o.jenis='mv';const ke=d.L.find(x=>x.depan==='ke')||d.L.find(x=>ISI.test(s.slice(0,x.i)))||(a.depan==='dari'?b:b.depan==='dari'?a:b);o.ke=ke.id;o.dari=(ke===a?b:a).id}
-  else if(a&&akunSorted().length>1&&(a.depan==='ke'&&PINDAH.test(s)||ISI.test(s.slice(0,a.i)))){o.jenis='mv';o.ke=a.id}
+  if(a&&b&&(b.depan==='ke'||a.depan==='ke'||RX.pindah.test(s))){o.jenis='mv';const ke=d.L.find(x=>x.depan==='ke')||d.L.find(x=>RX.isi.test(s.slice(0,x.i)))||(a.depan==='dari'?b:b.depan==='dari'?a:b);o.ke=ke.id;o.dari=(ke===a?b:a).id}
+  else if(a&&akunSorted().length>1&&(a.depan==='ke'&&RX.pindah.test(s)||RX.isi.test(s.slice(0,a.i)))){o.jenis='mv';o.ke=a.id}
   else if(a)o.dari=d.L.at(-1).id;
   if(o.jenis!=='mv')o.ket=d.sisa.replace(/\s+/g,' ').replace(/^[\s+,.;:-]+|[\s+,;:-]+$/g,'').slice(0,80);
   return o}
 // Kolom yang sudah diubah sendiri oleh pengguna tidak ditimpa teks.
 let otom={};
 const isiForm=()=>({type,amount,ket:$('note').value,tgl:$('tgl').value,from:$('from').value,to:$('to').value,cat});
-function terapCepat(){const r=bacaCepat($('cepat').value),kini=isiForm(),sama=k=>kini[k]===otom[k];
+function terapCepat(){if(!RX)return;const r=bacaCepat($('cepat').value),kini=isiForm(),sama=k=>kini[k]===otom[k];
   const j=sama('type')?r.jenis:type,ket=sama('ket')?r.ket:kini.ket,bebasKat=sama('cat')||!sama('type')&&cat===kats(type)[0];
   setType(j,j==='mv'?'':bebasKat?katTeks(j,ket)||kats(j)[0]:kats(j).includes(cat)?cat:undefined);
   if(sama('amount'))setAmt(r.jml);$('note').value=ket;
@@ -499,7 +502,7 @@ function openAdd(id){
   $('resiT').hidden=!t?.resi;$('resiT').textContent=t?.resi?'Resi '+t.resi:'';
   album=[...(t?.album||[])];baruUp=[];gambarAlbum();
   $('scanPrev').hidden=!foto;if(foto){$('scanPrev').innerHTML=`<button type="button" class="mini" data-foto="${esc(foto)}">Lihat foto</button>`}
-  $('cepatBox').hidden=!!t;$('cepat').value='';check();otom=isiForm();$('addOv').classList.add('show');if(!t||!t.jml)setTimeout(()=>$('amt').focus(),50)}
+  $('cepatBox').hidden=!!t||!RX;$('cepat').value='';check();otom=isiForm();$('addOv').classList.add('show');if(!t||!t.jml)setTimeout(()=>$('amt').focus(),50)}
 function closeAdd(){$('addOv').classList.remove('show');editId=null;buangFoto(baruUp);baruUp=[]}
 /* foto kenangan: tidak dibaca, hanya ditampilkan */
 // Foto unggahan yang tidak jadi dipakai. Foto yang dilepas dari catatan diurus ops(); keduanya baru dihapus kalau server tidak lagi merujuknya.
