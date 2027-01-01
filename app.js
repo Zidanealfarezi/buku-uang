@@ -161,7 +161,7 @@ const hutangArah=a=>Object.entries(S.hutang).filter(([,d])=>(d.arah||'aku')===a)
 
 /* transaksi rutin yang sudah waktunya */
 // Hanya yang belum dicatat atau dilewati. Dibatasi 10 tahun ke belakang supaya tahun yang salah ketik tidak membuat aplikasi macet.
-function jadwal(r){const out=[],end=today(),log=r.log||{};if(!r.mulai)return out;
+function jadwal(r,end=today()){const out=[],log=r.log||{};if(!r.mulai)return out;
   const batas=+end.slice(0,4)-10+end.slice(4,7)+'-01',mulai=r.mulai>batas?r.mulai:batas,catat=x=>{if(!log[x])out.push(x)};
   if(r.tiap==='minggu'){const d=dt(mulai);d.setDate(d.getDate()+((n0(r.hari)-d.getDay()+7)%7));while(ymd(d)<=end){catat(ymd(d));d.setDate(d.getDate()+7)}}
   else{let[y,m]=mulai.split('-').map(Number);for(;;){const x=ymd(new Date(y,m-1,Math.min(n0(r.hari)||1,new Date(y,m,0).getDate())));if(!(x<=end))break;if(x>=mulai)catat(x);if(++m>12){m=1;y++}}}
@@ -196,9 +196,20 @@ function txRow(id,t){
   ${kode?`<button class="kd" data-salin="${esc(kode)}" aria-label="Salin kode ${esc(kode)}"><b>${esc(kode)}</b><i>Salin</i></button>`:''}
   ${t.cek?`<div class="cekb"><button class="mini" data-edit="${esc(id)}">${t.jml?'Ubah':'Isi jumlah'}</button>${t.jml?`<button class="mini g" data-ok="${esc(id)}">Sudah benar</button>`:''}</div>`:''}</div>`}
 const daftar=L=>{let h='',c='';for(const[id,t]of L){if(t.tgl!==c){c=t.tgl;h+=`<div class="tgl">${c===today()?'Hari ini':HARI[dt(c).getDay()]+', '+tglS(c)}</div>`}h+=txRow(id,t)}return h};
+// Uang siap pakai dikurangi tagihan rutin dan hutang yang jatuh sebelum pemasukan rutin berikutnya, dibagi jumlah harinya.
+function sisaAman(tot){const t=today(),dt1=s=>{const d=dt(s);d.setDate(d.getDate()-1);return ymd(d)},
+    R=Object.values(S.rutin).filter(r=>S.akun[r.akun]?.jenis!=='titip'),
+    masuk=R.filter(r=>r.jenis==='in').flatMap(r=>jadwal(r,tambahBulan(t,2)).filter(x=>x>t).map(x=>({x,nama:r.nama}))).sort((a,b)=>a.x.localeCompare(b.x))[0],
+    batas=masuk?.x||tambahBulan(t.slice(0,7)+'-01',1),akhir=dt1(batas);
+  const wajib=R.filter(r=>r.jenis==='out').reduce((s,r)=>s+jadwal(r,akhir).length*n0(r.jml),0)
+    +hutangArah('aku').reduce((s,[id,d])=>s+(d.tgl&&d.tgl<=akhir?sisa(id,d):0),0);
+  return{wajib,sisa:tot-wajib,hari:Math.round((dt(batas)-dt(t))/864e5),sampai:masuk?masuk.nama+', '+tglS(batas):'akhir bulan'}}
+function renderAman(tot){const a=sisaAman(tot),e=$('aman');e.hidden=!akunSorted().length||tot<=0&&!a.wajib;if(e.hidden)return;
+  e.innerHTML=(a.sisa<0?`<b>Kurang ${rp(-a.sisa)}</b>`:`Aman dipakai <b>${rp(Math.floor(a.sisa/a.hari/100)*100)}</b> per hari`)
+    +`<small>Sampai ${esc(a.sampai)}${a.wajib?` · sudah dikurangi tagihan dan hutang ${rp(a.wajib)}`:''}</small>`}
 function renderHome(){
   const b=balances();let tot=0,tit=0;for(const[id,a]of akunSorted())(a.jenis==='titip'?(tit+=b[id]):(tot+=b[id]));
-  $('total').textContent=rp(tot);
+  $('total').textContent=rp(tot);renderAman(tot);
   const piu=hutangArah('mereka').reduce((s,[id,d])=>s+sisa(id,d),0);
   $('titip').textContent=tit+piu?rp(tit+piu)+' lagi di orang lain':'';
   const m=today().slice(0,7),r=rekap(m),mn=BULAN[+m.slice(5)-1];
@@ -615,7 +626,7 @@ $('xls').addEventListener('click',async()=>{const B=$('xls');B.disabled=true;B.t
 /* ---------- mulai ---------- */
 {const h=new Date().getHours();$('greet').textContent=h<11?'Selamat pagi':h<15?'Selamat siang':h<18?'Selamat sore':'Selamat malam'}
 // index.html lama dari cache bisa bertemu app.js baru: elemen yang belum ada diganti elemen tersembunyi.
-for(const id of['gMasuk','gInfo','passBox','gKartu','gStatus','gBtn','hapusAkun'])if(!$(id)){const w=document.createElement('div'),e=document.createElement('button');w.hidden=true;e.type='button';e.id=id;w.appendChild(e);w.isi=[e];document.body.appendChild(w)}
+for(const id of['gMasuk','gInfo','passBox','gKartu','gStatus','gBtn','hapusAkun','aman'])if(!$(id)){const w=document.createElement('div'),e=document.createElement('button');w.hidden=true;e.type='button';e.id=id;w.appendChild(e);w.isi=[e];document.body.appendChild(w)}
 let lmode='login',gAktif=false,gAksi='',gTunda=false,akunSandi=null;
 const GINFO='Google ini belum terhubung ke akun Cashlog. Pilih username untuk akun baru. Sudah punya akun? Masuk dengan password, lalu hubungkan Google di menu Dompet.';
 const GPESAN={gagal:'Login Google gagal. Coba lagi',batal:'Login Google dibatalkan',terhubung:'Google terhubung',dipakai:'Akun Google ini sudah dipakai akun Cashlog lain',sudah:'Akun ini sudah terhubung ke Google lain',beda:'Pilih akun Google yang terhubung ke akun Cashlog ini'};

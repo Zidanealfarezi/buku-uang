@@ -10,6 +10,7 @@ Pencatat uang pribadi berbentuk web app, dioptimalkan untuk iPhone, di-hosting d
 - Transaksi rutin, hutang dan piutang (cicilan, bayar sebagian), kategori sendiri, batas belanja, cocokkan saldo
 - Paket COD: tanggal pesan, perkiraan tiba, tanggal sampai, dan siapa yang bayar; kalau dibayar orang lain otomatis jadi hutang
 - Laporan bulanan dan tahunan, unduh Excel
+- Sisa aman per hari di Beranda: uang siap pakai dikurangi tagihan rutin dan hutang sebelum pemasukan berikutnya
 - Hapus akun permanen dari menu Dompet
 - Mode terang dan gelap mengikuti perangkat
 

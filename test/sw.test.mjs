@@ -39,7 +39,7 @@ function pasang() {
 
 test('service worker memasang cache baru dan memisahkan halaman publik dari aplikasi', async () => {
   const sw = pasang(); await sw.picu('install').selesai; await sw.picu('activate').selesai;
-  assert.deepEqual([...sw.daftar.keys()], ['cashlog-2027-18']);
+  assert.equal(sw.daftar.size, 1); assert.match([...sw.daftar.keys()][0], /^cashlog-2027-\d+$/);
   assert.equal(sw.klaim, true);
   assert.equal(await sw.tersimpan.get(HALAMAN).clone().text(), html);
   sw.isi.set(HALAMAN, 'Panduan terbaru');

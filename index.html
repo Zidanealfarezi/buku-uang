@@ -206,7 +206,7 @@ textarea,input[type=search],input[type=month]{width:100%;min-height:46px;border:
 /* --- disederhanakan --- */
 .hero{display:block;padding:20px}.hero .lab{font-size:15px;font-weight:600;opacity:.8}.hero .big{margin:4px 0 0}
 .io{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:16px}.io div{background:#ffffff8c;border-radius:16px;padding:10px 12px;font-size:13px;font-weight:600}.io b{display:block;font-size:clamp(15px,4.6vw,18px);font-weight:800;white-space:nowrap}
-.hero .sub{font-size:14px;opacity:.85;min-height:0;margin-top:10px}.hero .sub:empty{display:none}
+.hero .sub{font-size:14px;opacity:.85;min-height:0;margin-top:10px}.hero .sub:empty{display:none}.aman{margin-top:12px;font-size:15px}.aman small{display:block;font-size:13px;opacity:.85;margin-top:2px}
 .shot{background:none;padding:0}.shot .fotob{margin-top:0}.shot .fb{min-height:58px;border-radius:20px;font-size:16px}.shot .fb:not(.g){background:var(--card)}
 .shot .st{background:var(--card);border-radius:20px;padding:16px;text-align:center;font-weight:700;margin-top:0}.shot[aria-busy=true] .fotob{display:none}
 .chip{border:0;text-align:left;cursor:pointer;font-size:14px;padding:10px 14px;font-family:inherit}.chip b{font-size:16px}
@@ -250,6 +250,7 @@ button.av{border:0;padding:0;overflow:hidden;font-size:16px;cursor:pointer}.av i
       <div class="lab">Uangku sekarang</div>
       <div class="big" id="total">Rp0</div>
       <div class="sub" id="titip"></div>
+      <div class="aman" id="aman" hidden></div>
       <div class="io" id="tiles"></div>
     </div>
     <div class="shot" id="shot"><div class="st" id="shotM" role="status" hidden></div><div class="fotob"><label class="fb g"><input type="file" class="sr fotoIn" accept="image/*" capture="environment"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Foto struk</label><label class="fb"><input type="file" class="sr fotoIn" accept="image/*" multiple><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="15" rx="3"/><circle cx="9" cy="11" r="2"/><path d="m21 16-5-5-9 9"/></svg>Galeri</label></div></div>

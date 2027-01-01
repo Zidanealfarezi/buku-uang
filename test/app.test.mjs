@@ -121,6 +121,33 @@ test('rutin bulanan lebih dari 10 tahun tetap muncul', async () => {
   assert.match(t.$('todo').innerHTML, /data-x="2026-12-01"/); assert.match(t.$('todo').innerHTML, /data-x="2027-01-01"/);
 });
 
+/* sisa aman per hari */
+const aman = async (data, jam = '2027-01-01T12:00:00') => { const t = buka(new Server({ akun: { ...AKUN, cash: { ...AKUN.cash, awal: 1000000 } }, ...data }), { jam }); await tenang(); return t.$('aman'); };
+const gaji = { nama: 'Gaji', jml: 3000000, jenis: 'in', kat: 'Gaji', akun: 'cash', tiap: 'bulan', hari: 11, mulai: '2027-01-01', log: {} };
+const listrik = { nama: 'Listrik', jml: 200000, jenis: 'out', kat: 'Lainnya', akun: 'cash', tiap: 'bulan', hari: 5, mulai: '2027-01-01', log: {} };
+test('sisa aman: saldo dikurangi tagihan dan hutang sebelum gajian, dibagi sisa hari', async () => {
+  const e = await aman({ rutin: { g: gaji, l: listrik, sesudah: { ...listrik, hari: 11 } }, hutang: {
+    lewat: { app: 'Andi', jml: 200000, luar: 50000, tgl: '2026-12-20' }, dekat: { app: 'SPayLater', jml: 200000, tgl: '2027-01-10' },
+    nanti: { app: 'Budi', jml: 999000, tgl: '2027-01-11' }, bebas: { app: 'Ibu', jml: 999000, tgl: '' }, piutang: { app: 'Cici', jml: 999000, tgl: '2027-01-02', arah: 'mereka' } } });
+  assert.match(e.innerHTML, /Rp45\.000<\/b> per hari/); assert.match(e.innerHTML, /Gaji, 11 Jan/); assert.match(e.innerHTML, /Rp550\.000/);
+  assert.equal(e.hidden, false);
+});
+test('sisa aman tanpa pemasukan rutin dihitung sampai akhir bulan', async () => {
+  const e = await aman({}, '2027-01-22T12:00:00');
+  assert.match(e.innerHTML, /Rp100\.000<\/b> per hari/); assert.match(e.innerHTML, /akhir bulan/);
+});
+test('sisa aman pada hari gajian memakai gajian berikutnya, dan tagihan yang sudah dicatat tidak dihitung lagi', async () => {
+  const e = await aman({ rutin: { g: gaji, l: { ...listrik, log: { '2027-01-05': 'x' } } } }, '2027-01-11T12:00:00');
+  assert.match(e.innerHTML, /Gaji, 11 Feb/); assert.match(e.innerHTML, /Rp25\.800<\/b> per hari/);
+});
+test('sisa aman menampilkan kekurangan, mengabaikan uang titipan, dan tersembunyi tanpa dompet', async () => {
+  const kurang = await aman({ rutin: { g: { ...gaji, nama: '<b>x' } }, hutang: { h: { app: 'A', jml: 1120000, tgl: '2027-01-03' } } });
+  assert.match(kurang.innerHTML, /Kurang Rp120\.000/); assert.doesNotMatch(kurang.innerHTML, /per hari|<b>x/);
+  const titip = await aman({ akun: { cash: { nama: 'Cash', awal: 310000, jenis: 'uang' }, ibu: { nama: 'Ibu', awal: 900000, jenis: 'titip' } }, rutin: { t: { ...listrik, akun: 'ibu' } } });
+  assert.match(titip.innerHTML, /Rp10\.000<\/b> per hari/);
+  assert.equal((await aman({ akun: {} })).hidden, true);
+});
+
 /* 7: pembayaran hutang */
 test('pembayaran hutang tidak bisa diubah melebihi sisa pokok', async () => {
   const bayar = jml => ({ jenis: 'out', jml, tgl: '2026-01-01', dari: 'cash', kat: 'Cicilan', ket: 'b', hut: 'h1' });
@@ -309,7 +336,7 @@ test('hasil login Google dipakai kalau sesi lama ternyata sudah berakhir', async
   assert.equal(t.$('lock').hidden, true); assert.equal(t.ls.getItem('bukuUang.token'), 't-ani');
 });
 test('app.js baru tetap berjalan dengan index.html lama', async () => {
-  const s = new Server({ akun: AKUN }), t = buka(s, { tanpa: ['gMasuk', 'gInfo', 'passBox', 'gKartu', 'gStatus', 'gBtn', 'hapusAkun'] }); await tenang();
+  const s = new Server({ akun: AKUN }), t = buka(s, { tanpa: ['gMasuk', 'gInfo', 'passBox', 'gKartu', 'gStatus', 'gBtn', 'hapusAkun', 'aman'] }); await tenang();
   assert.match(t.$('total').textContent, /100\.000/);
 });
 
