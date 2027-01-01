@@ -1,5 +1,5 @@
 import { get, put, del } from '@vercel/blob';
-import { guard } from './_lib.js';
+import { guard, liveUser, accountGone, discardWrite } from './_lib.js';
 
 const ID = /^[A-Za-z0-9_-]{6,40}$/;
 const path = (u, id) => `bukuuang/media/${u}/${id}.jpg`;
@@ -16,8 +16,18 @@ export default async function handler(req, res) {
     const buf = Buffer.from(m[1], 'base64');
     if (buf.length > 3_500_000) return res.status(413).json({ error: 'besar' });
     const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-    await put(path(u, id), buf, { access: 'private', contentType: 'image/jpeg', addRandomSuffix: false });
-    return res.json({ id });
+    const file = path(u, id);
+    let written;
+    try {
+      written = await put(file, buf, { access: 'private', contentType: 'image/jpeg', addRandomSuffix: false });
+      if (!accountGone(await liveUser(u), session)) return res.json({ id });
+    } catch (e) {
+      console.error(e);
+      if (written) await discardWrite(file, written).catch(console.error);
+      return res.status(503).json({ error: 'simpan' });
+    }
+    await discardWrite(file, written).catch(console.error);
+    return res.status(401).json({ error: 'login' });
   }
   const id = String(req.query.id || '');
   if (!ID.test(id)) return res.status(400).json({ error: 'id' });

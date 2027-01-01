@@ -16,6 +16,7 @@ const BASE={out:['Makan','Jajan','Transport','Pulsa & data','Belanja','Cicilan',
 const QUICK=[10000,20000,50000,100000];
 const COLS=['akun','tx','hutang','rutin','atur','paket'];
 const LK='bukuUang.v1';
+const TERHAPUS='bukuUang.terhapus',PESAN_HAPUS='Akun dan seluruh data sudah dihapus permanen';
 const ls={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}},del(k){try{localStorage.removeItem(k);return true}catch(e){return false}}};
 const IC={out:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M7 17 17 7M9 7h8v8"/></svg>',in:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M17 7 7 17M15 17H7V9"/></svg>'};
 const IMG='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="15" rx="3"/><circle cx="9" cy="11" r="2"/><path d="m21 16-5-5-9 9"/></svg>';
@@ -24,13 +25,20 @@ const full=d=>{const o={...(d||{})};for(const c of COLS)o[c]={...(o[c]||{})};ret
 let S=full(),type='out',cat='Makan',showN=30,undo=null,amount=0,editId=null,foto=null,hariF='',album=[],baruUp=[];
 let per='bulan',cur=today().slice(0,7),filt='semua',hutV='aku';
 
+// index.html lama dari cache bisa bertemu app.js baru: elemen yang belum ada diganti elemen tersembunyi.
+for(const id of['gMasuk','gInfo','passBox','gKartu','gStatus','gBtn','kKartu','kStatus','gantiPw','buatKode','kodeBox','lKode','lupaBtn','hapusAkun','aman','cadB'])if(!$(id)){const w=document.createElement('div'),e=document.createElement('button');w.hidden=true;e.type='button';e.id=id;w.appendChild(e);w.isi=[e];document.body.appendChild(w)}
+
 /* ---------- simpan: antrean di HP, lalu server ---------- */
 let TOKEN='',ME=null;try{TOKEN=localStorage.getItem('bukuUang.token')||''}catch(e){}ME=ls.get('bukuUang.me',null);
-const sesiBaru=u=>({u,chain:Promise.resolve(),retry:0,bersih:0});
+const sesiBaru=u=>({u,chain:Promise.resolve(),retry:0,bersih:0,sedangHapus:false,mati:new Set()});
 let sesi=sesiBaru(ME?.username),urutan=0;
 const mem=new Map(),sudah=new Set(),MAX_OP=200;
 const pref=s=>'bukuUang.op.'+s.u+':',prefFoto=s=>'bukuUang.foto.'+s.u+':',lama=s=>'bukuUang.antre.'+s.u;
 const cache=s=>LK+'.'+s.u;
+const pilihanDompet=['out','in','mv','paket'],kunciDompet=j=>'bukuUang.akun.'+j;
+const prefDompet=(j,u=sesi.u)=>kunciDompet(j)+'.'+u;
+function pindahDompet(u){if(!u)return;for(const j of pilihanDompet){const k=kunciDompet(j),v=ls.get(k);
+  if(v!==undefined&&(ls.get(prefDompet(j,u))!==undefined||ls.set(prefDompet(j,u),v)))ls.del(k)}}
 const pesanMem='Penyimpanan HP gagal. Perubahan hanya ada di tab ini sampai terkirim. Jangan tutup tab ini.';
 function aktif(s){if(s!==sesi)throw{code:'sesi'}}
 function simpanKunci(k,v){if(ls.set(k,v))mem.delete(k);else mem.set(k,v)}
@@ -49,17 +57,28 @@ function antre(s,pindah=false){const p=pref(s),q=bacaKunci(p),L=ls.get(lama(s),[
   return [...q].sort(([a],[b])=>a<b?-1:a>b?1:0)}
 const hanyaMem=()=>[...mem.keys()].some(k=>k.startsWith(pref(sesi)));
 function setSync(t,ok){if(hanyaMem()){t=pesanMem;ok=false}$('sync').textContent=t;$('sync').hidden=!!ok;$('dot').classList.toggle('off',!ok)}
-async function api(path,opt={},ms=25000,s=sesi,biner=false){
+function simpanToken(s,t){if(TOKEN&&TOKEN!==t)s.mati.add(TOKEN);TOKEN=t;
+  const me=ls.get('bukuUang.me');if(!me)ls.set('bukuUang.me',ME);if(!me||me.username===s.u){try{localStorage.setItem('bukuUang.token',t)}catch(e){}ls.set('bukuUang.baru',Date.now())}}
+function tokenBaru(s,tok){let t='';try{t=localStorage.getItem('bukuUang.token')||''}catch(e){}
+  if(t&&t!==tok&&!s.mati.has(t)&&ls.get('bukuUang.me')?.username===s.u)return t;
+  return TOKEN&&TOKEN!==tok&&!s.mati.has(TOKEN)?TOKEN:''}
+async function api(path,{hapus=false,...opt}={},ms=25000,s=sesi,biner=false){
+  aktif(s);const tok=TOKEN;
+  const r=await fetch(path,{...opt,signal:AbortSignal.timeout(ms),headers:{'content-type':'application/json',authorization:'Bearer '+tok,...(opt.headers||{})}});
   aktif(s);
-  const r=await fetch(path,{...opt,signal:AbortSignal.timeout(ms),headers:{'content-type':'application/json',authorization:'Bearer '+TOKEN,...(opt.headers||{})}});
-  aktif(s);
-  if(r.status===401){signOut('Sesi berakhir, silakan masuk lagi. '+(hanyaMem()?'Jangan tutup tab ini: ada catatan yang belum terkirim.':'Catatan yang belum terkirim tetap aman.'));throw{code:'login'}}
-  if(!r.ok)throw{code:r.status};const d=await (biner?r.blob():r.json());aktif(s);return d}
+  if(r.status===401){if(s.sedangHapus&&!hapus)throw{code:'jeda'};
+    if(tok)s.mati.add(tok);
+    const baru=tokenBaru(s,tok);if(baru){TOKEN=baru;throw{code:'ulang'}}
+    signOut('Sesi berakhir, silakan masuk lagi. '+(hanyaMem()?'Jangan tutup tab ini: ada catatan yang belum terkirim.':'Catatan yang belum terkirim tetap aman.'));throw{code:'login'}}
+  if(!r.ok){const d=await r.json().catch(()=>({}));aktif(s);throw{code:r.status,pesan:d?.error}}
+  const d=await (biner?r.blob():r.json());aktif(s);return d}
 const terapkan=(d,o)=>{if(o.obj===null)delete d[o.col][o.id];else d[o.col][o.id]=o.obj};
 // Data server ditambah perubahan yang belum terkirim, supaya catatan offline tidak pernah tertimpa.
 function merge(s,d){aktif(s);ls.set(cache(s),d);tampilAntre(s,d)}
 function tampilAntre(s,d){S=full(d);for(const[,g]of antre(s))for(const o of g.ops)terapkan(S,o);render()}
-function fail(s,e){if(s!==sesi)return;clearTimeout(s.retry);s.retry=setTimeout(flush,15000);
+function fail(s,e){if(s!==sesi||s.sedangHapus)return;clearTimeout(s.retry);
+  if(e?.code==='ulang'){s.retry=setTimeout(pull,50);return} // Token sudah diganti tab ini atau tab lain.
+  s.retry=setTimeout(flush,15000);
   const n=antre(s).length;setSync(e?.code===413?'Penyimpanan penuh':n?'Offline. '+n+' perubahan dikirim nanti':'Offline',0)}
 // Kelompok yang mendahului perubahan pada entri yang sama ikut dalam POST, dalam urutan semula.
 function ruang(q,d){const kunci=o=>o.col+'/'+o.id,terakhir=new Map(),jalur=[],calon=[];
@@ -77,6 +96,7 @@ function fotoAda(d,id){return COLS.some(c=>Object.values(d[c]||{}).some(o=>rujuk
 async function bersihkan(s,d){const daftar=bacaKunci(prefFoto(s));if(!daftar.size)return;
   clearTimeout(s.bersih);let besok=Infinity;
   for(const[k,waktu]of daftar){const id=k.slice(prefFoto(s).length);
+    if(s.sedangHapus)return;
     if(waktu>Date.now()){besok=Math.min(besok,waktu);continue}
     if(fotoAda(d,id)){hapusKunci(k);continue}
     if(antre(s).some(([,g])=>g.ops.some(o=>rujukan(o.obj).includes(id))))continue;
@@ -93,7 +113,7 @@ async function kirim(s,muat){let d;
     if(L.length&&!antre(s).some(([k])=>k.startsWith(pref(s)+'0-')))ls.del(lama(s));
     merge(s,hasil);return hasil};
   let satu=false;
-  for(let q;(q=antre(s,true)).length;){
+  for(let q;!s.sedangHapus&&(q=antre(s,true)).length;){
     setSync('Menyimpan…',1);
     let n=1;if(!satu)for(let k=q[0][1].ops.length;n<q.length&&(k+=q[n][1].ops.length)<=MAX_OP;)n++;
     try{d=await post(q.slice(0,n))}catch(e){if(e?.code!==413)throw e;
@@ -103,16 +123,18 @@ async function kirim(s,muat){let d;
       for(const b of ruang(q,d)){try{d=await post(b);lega=true;break}catch(err){if(err?.code!==413)throw err}}
       if(!lega){await bersihkan(s,d);throw e}}
     aktif(s)}
+  if(s.sedangHapus)return;
   if(muat||!d&&bacaKunci(prefFoto(s)).size){d=await api('/api/data',{},25000,s);merge(s,d)}
   if(d)await bersihkan(s,d);
   aktif(s);clearTimeout(s.retry);setSync('Tersimpan',1)}
-function sinkron(muat){const s=sesi;if(!TOKEN||!s.u)return Promise.resolve();
-  return s.chain=s.chain.then(()=>{aktif(s);const kerja=()=>{aktif(s);return kirim(s,muat)};
-    return navigator.locks?navigator.locks.request(pref(s),kerja):kerja()}).catch(e=>fail(s,e))}
+const kunciSinkron=(s,kerja)=>navigator.locks?navigator.locks.request(pref(s),kerja):kerja();
+function sinkron(muat){const s=sesi;if(!TOKEN||!s.u||s.sedangHapus)return Promise.resolve();
+  return s.chain=s.chain.then(()=>{if(s!==sesi||s.sedangHapus)return;
+    return kunciSinkron(s,()=>{aktif(s);if(!s.sedangHapus)return kirim(s,muat)})}).catch(e=>fail(s,e))}
 const flush=()=>sinkron(false),pull=()=>sinkron(true);
 function ops(list){if(!list.length)return true;
   if(list.length>MAX_OP){toast('Maksimal '+MAX_OP+' perubahan dalam satu tindakan.');return false}
-  const s=sesi;if(!s.u||!TOKEN)return false;
+  const s=sesi;if(!s.u||!TOKEN||s.sedangHapus)return false;
   const lepas=new Set();
   for(const o of list){const tetap=rujukan(o.obj);for(const id of rujukan(S[o.col][o.id]))if(!tetap.includes(id))lepas.add(id);terapkan(S,o)}
   urutan=Math.max(Date.now()*1000,urutan+1);
@@ -120,9 +142,13 @@ function ops(list){if(!list.length)return true;
   simpanKunci(pref(s)+'1-'+String(urutan).padStart(16,'0')+'-'+id,{ops:list,foto:[...lepas],hapusSetelah:Date.now()+9000});
   setSync('Menyimpan…',1);render();flush();return true}
 const put=(col,id,obj)=>ops([{col,id,obj}]),del=(col,id)=>put(col,id,null);
-addEventListener('online',()=>TOKEN&&flush());
+addEventListener('online',()=>{if(!TOKEN)return;flush();if(akunSandi===null)muatGoogle()});
 // Tab lain mencatat sesuatu atau menerima data terbaru dari server.
-addEventListener('storage',e=>{if(!TOKEN||!sesi.u||!e.newValue||!e.key)return;
+addEventListener('storage',e=>{if(!e.newValue||!e.key)return;
+  if(e.key===TERHAPUS){let u;try{u=JSON.parse(e.newValue)?.u}catch(err){}
+    if(u){bersihkanLokalAkun(u,false);if(sesi.u===u)akhiriHapus(sesi,false)}return}
+  if(!TOKEN||!sesi.u)return;
+  if(e.key==='bukuUang.token'){const t=tokenBaru(sesi,TOKEN);if(t){sesi.mati.add(TOKEN);TOKEN=t}return} // Kabar bisa terlambat, jadi baca isi terakhir.
   if(e.key===cache(sesi))tampilAntre(sesi,ls.get(e.key));
   else if(e.key.startsWith(pref(sesi))){for(const o of ls.get(e.key)?.ops||[])terapkan(S,o);render();flush()}});
 
@@ -137,8 +163,12 @@ const nm=id=>S.akun[id]?.nama||'dompet terhapus';
 const txList=()=>Object.entries(S.tx).sort((a,b)=>(b[1].tgl||'').localeCompare(a[1].tgl||'')||(b[1].ts||0)-(a[1].ts||0));
 function kats(j){const x=(S.atur.kategori||{})[j]||[];const b=BASE[j];return b.length?[...b.slice(0,-1),...x.filter(k=>!b.includes(k)),'Lainnya']:[]}
 // Uang pokok pinjaman (netral) mengubah saldo, tapi bukan pemasukan atau pengeluaran.
-function rekap(pre){let i=0,o=0;const c={},ci={};for(const t of Object.values(S.tx)){if(t.netral||!(t.tgl||'').startsWith(pre))continue;const n=n0(t.jml),k=t.kat||'Lainnya';
+function rekap(pre,akhir='9'){let i=0,o=0;const c={},ci={};for(const t of Object.values(S.tx)){if(t.netral||!(t.tgl||'').startsWith(pre)||t.tgl>akhir)continue;const n=n0(t.jml),k=t.kat||'Lainnya';
   if(t.jenis==='in'){i+=n;ci[k]=(ci[k]||0)+n}if(t.jenis==='out'){o+=n;c[k]=(c[k]||0)+n}}return{i,o,c,ci}}
+// Batas belanja bulan ini yang sudah terpakai 80% atau lebih, dari yang paling parah.
+const batasTipis=()=>{const c=rekap(today().slice(0,7)).c;
+  return Object.entries(S.atur.batas||{}).map(([k,x])=>({k,b:n0(x),v:c[k]||0})).filter(x=>x.b&&x.v>=x.b*.8).sort((x,y)=>y.v/y.b-x.v/x.b)};
+const ketBatas=({b,v})=>v>b?'lewat '+rp(v-b):v===b?'sudah habis':'tinggal '+rp(b-v);
 let PAY={};
 function hitungBayar(){PAY={};for(const t of Object.values(S.tx))if(t.hut)PAY[t.hut]=(PAY[t.hut]||0)+n0(t.jml)}
 const terbayar=(id,d)=>d.lunas?n0(d.jml):n0(d.luar)+(PAY[id]||0);
@@ -148,7 +178,7 @@ const hutangArah=a=>Object.entries(S.hutang).filter(([,d])=>(d.arah||'aku')===a)
 
 /* transaksi rutin yang sudah waktunya */
 // Hanya yang belum dicatat atau dilewati. Dibatasi 10 tahun ke belakang supaya tahun yang salah ketik tidak membuat aplikasi macet.
-function jadwal(r){const out=[],end=today(),log=r.log||{};if(!r.mulai)return out;
+function jadwal(r,end=today()){const out=[],log=r.log||{};if(!r.mulai)return out;
   const batas=+end.slice(0,4)-10+end.slice(4,7)+'-01',mulai=r.mulai>batas?r.mulai:batas,catat=x=>{if(!log[x])out.push(x)};
   if(r.tiap==='minggu'){const d=dt(mulai);d.setDate(d.getDate()+((n0(r.hari)-d.getDay()+7)%7));while(ymd(d)<=end){catat(ymd(d));d.setDate(d.getDate()+7)}}
   else{let[y,m]=mulai.split('-').map(Number);for(;;){const x=ymd(new Date(y,m-1,Math.min(n0(r.hari)||1,new Date(y,m,0).getDate())));if(!(x<=end))break;if(x>=mulai)catat(x);if(++m>12){m=1;y++}}}
@@ -156,18 +186,21 @@ function jadwal(r){const out=[],end=today(),log=r.log||{};if(!r.mulai)return out
 const jatuh=()=>Object.entries(S.rutin).flatMap(([id,r])=>jadwal(r).map(x=>({id,r,x}))).sort((a,b)=>a.x.localeCompare(b.x));
 
 /* ---------- tampilan ---------- */
-const fotoCache={};
+const fotoCache=Object.create(null),fotoAmbil=new Map();
+function kosongkanFoto(){for(const[id,url]of Object.entries(fotoCache)){if(url.startsWith('blob:'))URL.revokeObjectURL(url);delete fotoCache[id]}
+  fotoAmbil.clear();album=[];baruUp=[];foto=null;naik=0;$('alb').innerHTML=$('scanPrev').innerHTML='';$('viewImg').removeAttribute('src');$('viewer').classList.remove('show')}
 /* foto profil */
 const isiProfil=()=>{const f=(S.atur.profil||{}).foto;return f?`<img data-m="${esc(f)}" alt=""${fotoCache[f]?` src="${fotoCache[f]}"`:''}>`:esc(ME?(ME.name||ME.username).trim().charAt(0).toUpperCase():'Rp')};
 function renderProfil(){const h=isiProfil(),a=$('meAv');if(a.dataset.h!==h){a.dataset.h=h;a.innerHTML=h}}
 function formProfil(){const f=(S.atur.profil||{}).foto;
   dlg(ME?ME.name:'Profil',`<div class="pf"><div class="av">${isiProfil()}</div><label class="fb g" id="pfL"><input type="file" class="sr" id="pfF" accept="image/*">${IMG}<span>${f?'Ganti foto':'Pilih foto'}</span></label></div>${f?hapusB('Hapus foto'):''}`,()=>{});
   dHapus=()=>{put('atur','profil',{});toast('Foto dihapus')};
-  $('pfF').addEventListener('change',async e=>{const x=e.target.files[0];if(!x)return;const s=sesi,L=$('pfL');L.style.pointerEvents='none';L.querySelector('span').textContent='Mengunggah…';
+  $('pfF').addEventListener('change',async e=>{const x=e.target.files[0];if(!x)return;const s=sesi,sub=dSub,L=$('pfL');L.style.pointerEvents='none';L.querySelector('span').textContent='Mengunggah…';
     try{const im=await buka(x),n=Math.min(im.naturalWidth,im.naturalHeight),c=document.createElement('canvas');c.width=c.height=400;c.getContext('2d').drawImage(im,(im.naturalWidth-n)/2,(im.naturalHeight-n)/2,n,n,0,0,400,400);
       const image=c.toDataURL('image/jpeg',.85),{id}=await api('/api/media',{method:'POST',body:JSON.stringify({image})},60000,s);
-      fotoCache[id]=image;put('atur','profil',{foto:id});tutup();toast('Foto profil terpasang')}
-    catch(err){L.style.pointerEvents='';L.querySelector('span').textContent='Pilih foto';toast('Gagal. Cek internet, lalu coba lagi')}})}
+      if(s.sedangHapus){buangFoto([id]);return}
+      fotoCache[id]=image;put('atur','profil',{foto:id});if(sub===dSub)tutup();toast('Foto profil terpasang')}
+    catch(err){if(s===sesi){L.style.pointerEvents='';L.querySelector('span').textContent='Pilih foto';toast('Gagal. Cek internet, lalu coba lagi')}}})}
 $('meAv').addEventListener('click',()=>{if(ME)formProfil()});
 function render(){renderProfil();hitungBayar();renderHome();renderStat();renderHut();renderPaket();renderAkun();renderSelects();check()}
 const thumb=f=>`<button type="button" class="tb" data-foto="${esc(f)}" aria-label="Lihat foto"><img data-m="${esc(f)}" alt=""${fotoCache[f]?` src="${fotoCache[f]}"`:''}></button>`;
@@ -180,9 +213,20 @@ function txRow(id,t){
   ${kode?`<button class="kd" data-salin="${esc(kode)}" aria-label="Salin kode ${esc(kode)}"><b>${esc(kode)}</b><i>Salin</i></button>`:''}
   ${t.cek?`<div class="cekb"><button class="mini" data-edit="${esc(id)}">${t.jml?'Ubah':'Isi jumlah'}</button>${t.jml?`<button class="mini g" data-ok="${esc(id)}">Sudah benar</button>`:''}</div>`:''}</div>`}
 const daftar=L=>{let h='',c='';for(const[id,t]of L){if(t.tgl!==c){c=t.tgl;h+=`<div class="tgl">${c===today()?'Hari ini':HARI[dt(c).getDay()]+', '+tglS(c)}</div>`}h+=txRow(id,t)}return h};
+// Uang siap pakai dikurangi tagihan rutin dan hutang yang jatuh sebelum pemasukan rutin berikutnya, dibagi jumlah harinya.
+function sisaAman(tot){const t=today(),dt1=s=>{const d=dt(s);d.setDate(d.getDate()-1);return ymd(d)},
+    R=Object.values(S.rutin).filter(r=>S.akun[r.akun]?.jenis!=='titip'),
+    masuk=R.filter(r=>r.jenis==='in').flatMap(r=>jadwal(r,tambahBulan(t,2)).filter(x=>x>t).map(x=>({x,nama:r.nama}))).sort((a,b)=>a.x.localeCompare(b.x))[0],
+    batas=masuk?.x||tambahBulan(t.slice(0,7)+'-01',1),akhir=dt1(batas);
+  const wajib=R.filter(r=>r.jenis==='out').reduce((s,r)=>s+jadwal(r,akhir).length*n0(r.jml),0)
+    +hutangArah('aku').reduce((s,[id,d])=>s+(d.tgl&&d.tgl<=akhir?sisa(id,d):0),0);
+  return{wajib,sisa:tot-wajib,hari:Math.round((dt(batas)-dt(t))/864e5),sampai:masuk?masuk.nama+', '+tglS(batas):'akhir bulan'}}
+function renderAman(tot){const a=sisaAman(tot),e=$('aman');e.hidden=!akunSorted().length||tot<=0&&!a.wajib;if(e.hidden)return;
+  e.innerHTML=(a.sisa<0?`<b>Kurang ${rp(-a.sisa)}</b>`:`Aman dipakai <b>${rp(Math.floor(a.sisa/a.hari/100)*100)}</b> per hari`)
+    +`<small>Sampai ${esc(a.sampai)}${a.wajib?` · sudah dikurangi tagihan dan hutang ${rp(a.wajib)}`:''}</small>`}
 function renderHome(){
   const b=balances();let tot=0,tit=0;for(const[id,a]of akunSorted())(a.jenis==='titip'?(tit+=b[id]):(tot+=b[id]));
-  $('total').textContent=rp(tot);
+  $('total').textContent=rp(tot);renderAman(tot);
   const piu=hutangArah('mereka').reduce((s,[id,d])=>s+sisa(id,d),0);
   $('titip').textContent=tit+piu?rp(tit+piu)+' lagi di orang lain':'';
   const m=today().slice(0,7),r=rekap(m),mn=BULAN[+m.slice(5)-1];
@@ -197,6 +241,7 @@ function renderHome(){
   for(const{id,r,x}of J.slice(0,4))h+=baris(esc(r.nama),`${tglS(x)} · ${r.jenis==='in'?'+':'−'}${rp(r.jml)}`,`<button class="mini" data-lewat="${esc(id)}" data-x="${x}">Lewati</button><button class="mini g" data-rutin="${esc(id)}" data-x="${x}">Catat</button>`);
   for(const[id,d]of H.slice(0,3))h+=baris(esc(d.app),`${tempo(d)} · ${rp(sisa(id,d))}`,`<button class="mini g" data-pay="${esc(id)}">Bayar</button>`);
   if(H.length>3)h+=`<button class="pill more" data-go="hut">${H.length-3} tagihan lagi</button>`;
+  for(const x of batasTipis().slice(0,3))h+=baris(`Batas ${esc(x.k)} ${ketBatas(x)}`,`Terpakai ${rp(x.v)} dari ${rp(x.b)} bulan ini`,'<button class="mini" data-lapor>Lihat</button>');
   $('todo').innerHTML=h?`<div class="card">${h}</div>`:'';
   // yang perlu dicek selalu di atas, supaya hasil foto bertanggal lama tidak tersembunyi
   const L=txList(),C=L.filter(([,t])=>t.cek).slice(0,5),R=L.filter(([,t])=>!t.cek).slice(0,Math.max(4,10-C.length));
@@ -204,7 +249,10 @@ function renderHome(){
 }
 function geser(p,n){if(p.length===4)return String(+p+n);const d=new Date(+p.slice(0,4),+p.slice(5)-1+n,1);return ymd(d).slice(0,7)}
 function renderStat(){
-  const th=per==='tahun',r=rekap(cur),r0=rekap(geser(cur,-1)),y=cur.slice(0,4);
+  const th=per==='tahun',r=rekap(cur),lama=geser(cur,-1),y=cur.slice(0,4),
+    // Periode yang masih berjalan dibandingkan sampai tanggal yang sama, bukan dengan satu periode penuh.
+    T=today(),besok=dt(T);besok.setDate(besok.getDate()+1);
+  const jalan=T.startsWith(cur)&&ymd(besok).startsWith(cur),k1=jalan?rekap(cur,T):r,r0=rekap(lama,jalan?lama+T.slice(cur.length):undefined);
   $('pT').textContent=th?y:BULAN[+cur.slice(5)-1]+' '+y;
   let bars='',xs='',leg='';
   if(th){const M=[...Array(12)].map((_,k)=>rekap(y+'-'+String(k+1).padStart(2,'0'))),mx=Math.max(1,...M.flatMap(m=>[m.i,m.o]));
@@ -213,12 +261,13 @@ function renderStat(){
   else{const N=new Date(+y,+cur.slice(5),0).getDate(),V=Array(N+1).fill(0);for(const t of Object.values(S.tx))if(t.jenis==='out'&&!t.netral&&(t.tgl||'').startsWith(cur))V[+t.tgl.slice(8)]+=n0(t.jml);const mx=Math.max(1,...V);
     for(let k=1;k<=N;k++){const x=cur+'-'+String(k).padStart(2,'0');bars+=`<button data-hari="${x}" class="${x===today()?'hi':''}" aria-label="${k}: keluar ${rp(V[k])}"><i style="height:${V[k]/mx*100}%"></i></button>`;xs+=`<span>${k===1||k%5===0?k:''}</span>`}
 }
-  const lalu=th?'tahun lalu':'bulan lalu',df=r.o-r0.o;
+  const lalu=th?'tahun lalu':'bulan lalu',df=k1.o-r0.o;
   $('sum').innerHTML=`<div class="tri"><div><small>Masuk</small><b style="color:var(--in)">${rp(r.i)}</b></div><div><small>Keluar</small><b style="color:var(--out)">${rp(r.o)}</b></div><div><small>Selisih</small><b>${rp(r.i-r.o)}</b></div></div>
-  ${r0.o?`<p class="cmp">Keluar ${df===0?'sama dengan':rp(Math.abs(df))+(df>0?' lebih banyak dari ':' lebih sedikit dari ')}${lalu}</p>`:''}<div class="ch">${bars}</div><div class="chx">${xs}</div>${leg}`;
+  ${r0.o?`<p class="cmp">${jalan?'Sampai '+(th?tglS(T):'tanggal '+ +T.slice(8))+', keluar ':'Keluar '}${df===0?'sama dengan ':rp(Math.abs(df))+(df>0?' lebih banyak dari ':' lebih sedikit dari ')}${lalu}</p>`:''}<div class="ch">${bars}</div><div class="chx">${xs}</div>${leg}`;
   const B=th?{}:(S.atur.batas||{}),ks=[...new Set([...Object.keys(r.c),...Object.keys(B).filter(k=>B[k])])].sort((a,b)=>(r.c[b]||0)-(r.c[a]||0)),cm=Math.max(1,...Object.values(r.c));
+  const banding=k=>{const d=(k1.c[k]||0)-(r0.c[k]||0);return r0.o&&d?`<small class="bd">${d>0?'Naik':'Turun'} ${rp(Math.abs(d))} dari ${lalu}</small>`:''};
   $('catT').textContent='Pengeluaran per kategori';
-  $('cats2').innerHTML=(ks.length?ks.map(k=>{const v=r.c[k]||0,b=n0(B[k]),q=b?v/b:v/cm;return`<button class="catr${b&&v>b?' over':b&&q>=.8?' near':''}" data-batas="${esc(k)}"${th?' disabled':''}><div class="h"><span>${esc(k)}</span><span>${rp(v)}</span></div><div class="tr"><i style="width:${Math.min(100,q*100)}%"></i></div>${b?`<small>${v>b?'Lewat '+rp(v-b)+' dari batas ':'Sisa '+rp(b-v)+' dari batas '}${rp(b)}</small>`:''}</button>`}).join(''):'<p class="hint">Belum ada pengeluaran</p>')+(th?'':'<button type="button" class="pill more" data-batas="">+ Batas belanja</button>');
+  $('cats2').innerHTML=(ks.length?ks.map(k=>{const v=r.c[k]||0,b=n0(B[k]),q=b?v/b:v/cm;return`<button class="catr${b&&v>b?' over':b&&q>=.8?' near':''}" data-batas="${esc(k)}"${th?' disabled':''}><div class="h"><span>${esc(k)}</span><span>${rp(v)}</span></div><div class="tr"><i style="width:${Math.min(100,q*100)}%"></i></div>${b?`<small>${v>b?'Lewat '+rp(v-b)+' dari batas ':'Sisa '+rp(b-v)+' dari batas '}${rp(b)}</small>`:''}${banding(k)}</button>`}).join(''):'<p class="hint">Belum ada pengeluaran</p>')+(th?'':'<button type="button" class="pill more" data-batas="">+ Batas belanja</button>');
   renderRiw();
 }
 const FIL={semua:['Semua',()=>1],cek:['Perlu dicek',t=>t.cek],kode:['Ada kode',t=>t.kode||t.resi],foto:['Ada foto',t=>rujukan(t).length]};
@@ -297,7 +346,7 @@ function infoPaket(id){const p=S.paket[id],b=(k,v)=>v?`<div class="ln"><span cla
 function belumSampai(p){const x={...p};for(const k of['sampai','tx','hut','talang'])delete x[k];return x}
 const orang=()=>{const L=['Kakak'];for(const p of Object.values(S.paket))if(p.talang&&!L.some(x=>x.toLowerCase()===p.talang.toLowerCase()))L.push(p.talang);return L};
 function formSampai(id){const p=S.paket[id];if(!p||p.sampai)return;siapAkun();
-  const v0=ls.get('bukuUang.akun.paket',''),o=[...akunSorted().map(([k,a])=>['a|'+k,a.nama]),...orang().map(n=>['o|'+n,n+' (jadi hutangku)']),['baru','Orang lain (jadi hutangku)']];
+  const v0=ls.get(prefDompet('paket'),''),o=[...akunSorted().map(([k,a])=>['a|'+k,a.nama]),...orang().map(n=>['o|'+n,n+' (jadi hutangku)']),['baru','Orang lain (jadi hutangku)']];
   dlg(p.nama+' sampai',F('Harga yang dibayar',inRp('jml',p.jml))+F('Dibayar pakai',pilih('b',o,o.some(([k])=>k===v0)?v0:'a|'+terakhir('out')))+`<div id="pNm" hidden>${F('Nama orangnya',inp('nm','','Ibu, Andi','maxlength="40"'))}</div>`+F('Tanggal sampai',inTgl('tgl',today(),'Tanggal sampai'))+simpan('Sudah sampai'),
     v=>{const n=digit(v.jml),tgl=v.tgl||today();if(!n)return'Isi harganya';let siapa='';
       if(v.b==='baru'){siapa=v.nm.trim();if(!siapa)return'Isi nama orangnya';siapa=orang().find(x=>x.toLowerCase()===siapa.toLowerCase())||siapa}else if(v.b[0]==='o')siapa=v.b.slice(2);
@@ -307,7 +356,7 @@ function formSampai(id){const p=S.paket[id];if(!p||p.sampai)return;siapAkun();
         const d={app:siapa,jml:n,tgl:'',ket:p.nama,pokok:true,paket:id,ts:Date.now()};L.push({col:'hutang',id:x.hut,obj:d})}
       else t.dari=v.b.slice(2);
       const batal=[{col:'paket',id,obj:p},{col:'tx',id:tx,obj:null},...(siapa?[{col:'hutang',id:x.hut,obj:null}]:[])];
-      ls.set('bukuUang.akun.paket',siapa?'o|'+siapa:v.b);ops([{col:'tx',id:tx,obj:t},...L,{col:'paket',id,obj:x}]);toast(siapa?`Hutang ke ${siapa} ${rp(n)}`:'Tercatat '+rp(n),()=>ops(batal))})}
+      ls.set(prefDompet('paket'),siapa?'o|'+siapa:v.b);ops([{col:'tx',id:tx,obj:t},...L,{col:'paket',id,obj:x}]);toast(siapa?`Hutang ke ${siapa} ${rp(n)}`:'Tercatat '+rp(n),()=>ops(batal))})}
 $('dF').addEventListener('change',e=>{if(e.target.name==='b'&&$('pNm')){$('pNm').hidden=e.target.value!=='baru'}else if(e.target.classList.contains('paketIn')){const fs=[...e.target.files];if(fs.length){tutup();prosesFoto(fs,true)}}});
 // Lunasi beberapa hutang ke orang yang sama sekaligus, dari yang paling lama. Boleh sebagian.
 const hutKe=app=>hutangArah('aku').filter(([id,d])=>d.app.toLowerCase()===app.toLowerCase()&&sisa(id,d)>0).sort((a,b)=>(a[1].tgl||'').localeCompare(b[1].tgl||'')||(a[1].ts||0)-(b[1].ts||0)||a[0].localeCompare(b[0]));
@@ -330,7 +379,7 @@ $('q').addEventListener('input',()=>{showN=30;renderRiw()});
 // Akun baru yang masih kosong langsung bisa dipakai: tiga akun umum dibuat dengan saldo 0.
 function siapAkun(){if(akunSorted().length)return;
   ops([['cash','Cash'],['shopeepay','ShopeePay'],['dana','DANA']].map(([id,nama],k)=>({col:'akun',id,obj:{nama,awal:0,jenis:'uang',urut:k+1}})))}
-const terakhir=j=>{const v=ls.get('bukuUang.akun.'+j);return S.akun[v]?v:akunSorted()[0]?.[0]||''};
+const terakhir=j=>{const v=ls.get(prefDompet(j));return S.akun[v]?v:akunSorted()[0]?.[0]||''};
 function setType(t,k){type=t;for(const b of $('seg').children)b.classList.toggle('on',b.dataset.t===t);
   const K=kats(t);if(k&&!K.includes(k))K.unshift(k);cat=k||K[0]||'';$('toBox').hidden=t!=='mv';$('fromL').textContent=t==='in'?'Masuk ke':t==='mv'?'Dari':'Bayar dari';$('noteBox').hidden=t==='mv';
   $('cats').innerHTML=K.map(c=>`<button type="button" class="pill${c===cat?' on':''}" data-c="${esc(c)}">${esc(c)}</button>`).join('')+(t==='mv'?'':`<button type="button" class="pill" data-tk="${t}">+ Baru</button>`);
@@ -356,10 +405,10 @@ let naik=0;
 function gambarAlbum(){$('alb').innerHTML=album.map(f=>`<div class="w">${thumb(f)}<button type="button" class="x" data-bf="${esc(f)}" aria-label="Hapus foto">×</button></div>`).join('')
   +(naik?'<div class="plus'+(album.length?'':' full')+'">Mengunggah…</div>':album.length<MAKS?`<label class="plus${album.length?'':' full'}"><input type="file" class="sr" id="albF" accept="image/*" multiple>${IMG}${album.length?'Tambah':'Tambah foto tempat atau barang'}</label>`:'')}
 $('alb').addEventListener('click',e=>{const b=e.target.closest('[data-bf]');if(b){album.splice(album.indexOf(b.dataset.bf),1);gambarAlbum()}});
-$('alb').addEventListener('change',async e=>{const fs=[...e.target.files].slice(0,MAKS-album.length);if(!fs.length)return;const sesi=album;naik=fs.length;gambarAlbum();check();
-  for(const f of fs){try{const im=await buka(f),image=kanvas(im,Math.min(1,1000/Math.max(im.naturalWidth,im.naturalHeight))).toDataURL('image/jpeg',.78);const{id}=await api('/api/media',{method:'POST',body:JSON.stringify({image})},60000);
-      if(sesi===album&&$('addOv').classList.contains('show')){fotoCache[id]=image;album.push(id);baruUp.push(id)}else buangFoto([id])}
-    catch(err){toast('Foto gagal diunggah. Cek internet')}}
+$('alb').addEventListener('change',async e=>{const fs=[...e.target.files].slice(0,MAKS-album.length);if(!fs.length)return;const s=sesi,a=album;naik=fs.length;gambarAlbum();check();
+  for(const f of fs){try{const im=await buka(f),image=kanvas(im,Math.min(1,1000/Math.max(im.naturalWidth,im.naturalHeight))).toDataURL('image/jpeg',.78);const{id}=await api('/api/media',{method:'POST',body:JSON.stringify({image})},60000,s);
+      if(a===album&&$('addOv').classList.contains('show')){fotoCache[id]=image;album.push(id);baruUp.push(id)}else buangFoto([id])}
+    catch(err){if(s!==sesi)return;toast('Foto gagal diunggah. Cek internet')}}
   naik=0;gambarAlbum();check()});
 $('addB').addEventListener('click',()=>openAdd());$('addX').addEventListener('click',closeAdd);
 $('addOv').addEventListener('click',e=>{if(e.target.id==='addOv')closeAdd()});
@@ -372,7 +421,7 @@ $('from').addEventListener('change',()=>{renderSelects();check()});$('to').addEv
 $('kodeC').addEventListener('click',()=>salin($('kode').value));
 // Refund memakai kode pesanan yang sama, jadi yang dianggap dobel hanya jenis yang sama.
 const kodeSama=(k,j,kecuali)=>k&&Object.entries(S.tx).find(([id,t])=>id!==kecuali&&t.kode===k&&t.jenis===j);
-$('form').addEventListener('submit',e=>{e.preventDefault();if($('save').disabled)return;
+$('form').addEventListener('submit',e=>{e.preventDefault();if($('save').disabled||sesi.sedangHapus)return;
   const old=editId?S.tx[editId]:{},id=editId||uid(),kode=$('kode').value.trim().toUpperCase().slice(0,40);
   if(kode!==(old?.kode||'')&&kodeSama(kode,type,editId)){toast('Kode ini sudah ada di catatan lain');return}
   const hut=old?.hut&&S.hutang[old.hut];
@@ -381,8 +430,10 @@ $('form').addEventListener('submit',e=>{e.preventDefault();if($('save').disabled
   const t={...old,jenis:type,jml:amount,tgl:$('tgl').value||today(),ket:$('note').value.trim().slice(0,80),ts:old?.ts||Date.now()};
   for(const k of['dari','ke','kat','cek','kode','album'])delete t[k];if(album.length)t.album=[...album];buangFoto(baruUp.filter(f=>!album.includes(f)));baruUp=[];if(kode)t.kode=kode;
   if(type==='out'){t.dari=$('from').value;t.kat=cat}else if(type==='in'){t.ke=$('from').value;t.kat=cat}else{t.dari=$('from').value;t.ke=$('to').value}
-  ls.set('bukuUang.akun.'+type,$('from').value);
-  const baru=!editId;closeAdd();put('tx',id,t);if(baru)go('home');toast('Tersimpan')});
+  ls.set(prefDompet(type),$('from').value);
+  const baru=!editId;closeAdd();put('tx',id,t);if(baru)go('home');
+  const tipis=type==='out'&&!t.netral&&t.tgl.startsWith(today().slice(0,7))&&batasTipis().find(x=>x.k===t.kat);
+  toast(tipis?`Tersimpan. Batas ${tipis.k} ${ketBatas(tipis)}`:'Tersimpan')});
 $('delB').addEventListener('click',()=>{const id=editId;closeAdd();hapusTx(id)});
 function hapusTx(id){const o=[{col:'tx',id,obj:null}],b=[{col:'tx',id,obj:S.tx[id]}];
   for(const[h,d]of Object.entries(S.hutang))if(d.txId===id){const x={...d,lunas:false};delete x.txId;o.push({col:'hutang',id:h,obj:x});b.push({col:'hutang',id:h,obj:d})}
@@ -391,12 +442,16 @@ function hapusTx(id){const o=[{col:'tx',id,obj:null}],b=[{col:'tx',id,obj:S.tx[i
 async function salin(k){try{await navigator.clipboard.writeText(k);toast('Kode disalin')}catch(e){toast(k)}}
 
 /* ---------- lembar kecil ---------- */
-let dSub=null;
-function dlg(title,html,fn){$('dT').textContent=title;$('dF').innerHTML=html;dSub=fn;$('ov').classList.add('show')}
-const tutup=()=>$('ov').classList.remove('show');
-$('dX').addEventListener('click',tutup);$('ov').addEventListener('click',e=>{if(e.target.id==='ov')tutup()});
+let dSub=null,dBatal=null,dLatar=true;
+function dlg(title,html,fn,batal=null,latar=true){$('dT').textContent=title;$('dF').innerHTML=html;dSub=fn;dBatal=batal;dLatar=latar;$('ov').classList.add('show')}
+function tutup(){dSub=dBatal=null;dLatar=true;$('ov').classList.remove('show')}
+function batalDlg(){if($('dX').disabled)return;const fn=dBatal;tutup();fn?.()}
+$('dX').addEventListener('click',batalDlg);$('ov').addEventListener('click',e=>{if(e.target.id==='ov'&&dLatar)batalDlg()});
+$('dF').addEventListener('click',e=>{if(e.target.id==='hapusBatal')batalDlg()});
 $('dF').addEventListener('input',e=>{if(e.target.dataset.rp!==undefined){const n=digit(e.target.value);e.target.value=n?ang(n):e.target.value.trim()==='0'?'0':''}});
-$('dF').addEventListener('submit',e=>{e.preventDefault();const v=Object.fromEntries(new FormData(e.target));const m=dSub(v);if(typeof m==='string'){toast(m);return}tutup()});
+$('dF').addEventListener('submit',e=>{e.preventDefault();if(!dSub||$('dX').disabled)return;
+  const v=Object.fromEntries(new FormData(e.target)),m=dSub(v);
+  if(typeof m==='string'){toast(m);return}if(m?.then)return m;tutup()});
 const F=(l,x)=>`<div class="fg"><label class="f">${l}${x}</label></div>`;
 const inp=(n,v,ph,x='')=>`<input type="text" name="${n}" value="${esc(v??'')}" placeholder="${esc(ph||'')}" ${x}>`;
 const inRp=(n,v)=>inp(n,v?ang(v):'','0','inputmode="numeric" data-rp');
@@ -462,11 +517,11 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
   else if(d.ok){const t={...S.tx[d.ok]};delete t.cek;put('tx',d.ok,t)}
   else if(d.rutin)catatRutin(d.rutin,d.x);else if(d.lewat)catatRutin(d.lewat,d.x,1);
   else if(d.pay)formBayar(d.pay);else if(d.pak)formPaket(d.pak);else if(d.psampai)formSampai(d.psampai);else if('pbaru'in d)formPaket();else if(d.psemua)formBayarSemua(d.psemua);else if(d.hut)formHutang(d.hut);else if(d.bbayar)batalBayar(d.bbayar);
-  else if(d.go)go(d.go);else if('mulai'in d)formMulai();else if('semua'in d){filt='semua';hariF='';renderRiw();go('stat');$('fil').scrollIntoView({block:'center'})}
+  else if(d.go)go(d.go);else if('lapor'in d){setPer('bulan',today().slice(0,7));go('stat')}else if('mulai'in d)formMulai();else if('semua'in d){filt='semua';hariF='';renderRiw();go('stat');$('fil').scrollIntoView({block:'center'})}
   else if(d.fil){filt=d.fil;hariF='';showN=30;renderRiw()}else if(b.id==='moreB'){showN+=30;renderRiw()}
   else if('hari'in d){hariF=d.hari;filt='semua';renderRiw();if(hariF)$('fil').scrollIntoView({block:'start',behavior:'smooth'})}else if(d.bln)setPer('bulan',d.bln);
   else if('batas'in d)formBatas(d.batas);else if(d.h){hutV=d.h;renderHut()}
-  else if(d.ak)formAkun(d.ak);else if(d.rut)formRutin(d.rut);
+  else if(d.ak)formAkun(d.ak);else if(d.rut)formRutin(d.rut);else if(d.cad)return formCadangan(d.cad);
   else if(d.tk){const isi=$('addOv').classList.contains('show');formKat(d.tk,n=>{if(isi)setType(type,n)})}
   else if(d.hk){const k=S.atur.kategori||{};put('atur','kategori',{...k,[d.hk]:k[d.hk].filter(x=>x!==d.k)});toast('Kategori dihapus',()=>put('atur','kategori',k))}});
 
@@ -542,11 +597,12 @@ async function satuFoto(f,lapor,paksa,s){
   put('tx',x,t);return{st:r.yakin&&r.total?'ok':'cek',id:x,t,tanpaFoto:!id}}
 for(const el of document.querySelectorAll('.fotoIn'))el.addEventListener('change',e=>{const fs=[...e.target.files];e.target.value='';if(fs.length)prosesFoto(fs)});
 async function prosesFoto(fs,paksa){
+  if(sesi.sedangHapus)return;
   closeAdd();go('home');siapAkun();
   const s=sesi,H=[];let ke='';$('shot').setAttribute('aria-busy','true');$('shotM').hidden=false;
   for(let i=0;i<fs.length&&s===sesi;i++){ke=fs.length>1?`Foto ${i+1} dari ${fs.length}: `:'';
     try{H.push(await satuFoto(fs[i],x=>{$('shotM').textContent=ke+x},paksa,s))}catch(err){H.push({st:'gagal'})}}
-  $('shot').removeAttribute('aria-busy');$('shotM').hidden=true;if(s!==sesi)return;
+  $('shot').removeAttribute('aria-busy');$('shotM').hidden=true;if(s!==sesi||s.sedangHapus||dBatal)return;
   if(H.length===1){const h=H[0];
     if(h.st==='ok')toast(`Tersimpan ${rp(h.t.jml)}${h.tanpaFoto?' tanpa foto':''}`,()=>openAdd(h.id),'Ubah');
     else if(h.st==='cek'){openAdd(h.id);toast(h.t.jml?'Cek jumlahnya':'Isi jumlahnya')}
@@ -560,7 +616,11 @@ async function prosesFoto(fs,paksa){
 }
 async function scanCheck(){try{sampler=!!(await api('/api/scan')).enabled}catch(e){}}
 // Foto di daftar diambil hanya saat hampir terlihat, sekali per foto.
-const ambilFoto=id=>fotoCache[id]?Promise.resolve(fotoCache[id]):ambilFoto[id]||(ambilFoto[id]=fetch('/api/media?id='+encodeURIComponent(id),{headers:{authorization:'Bearer '+TOKEN}}).then(r=>{if(!r.ok)throw 0;return r.blob()}).then(b=>fotoCache[id]=URL.createObjectURL(b)).finally(()=>{delete ambilFoto[id]}));
+function ambilFoto(id){if(fotoCache[id])return Promise.resolve(fotoCache[id]);if(fotoAmbil.has(id))return fotoAmbil.get(id);
+  const s=sesi,p=fetch('/api/media?id='+encodeURIComponent(id),{headers:{authorization:'Bearer '+TOKEN}})
+    .then(r=>{if(!r.ok)throw 0;return r.blob()}).then(b=>{aktif(s);return fotoCache[id]=URL.createObjectURL(b)})
+    .finally(()=>{if(fotoAmbil.get(id)===p)fotoAmbil.delete(id)});
+  fotoAmbil.set(id,p);return p}
 const lihat=new IntersectionObserver(es=>{for(const e of es)if(e.isIntersecting){lihat.unobserve(e.target);const i=e.target;ambilFoto(i.dataset.m).then(u=>{i.src=u}).catch(()=>{})}},{rootMargin:'300px'});
 const pasangFoto=()=>{for(const i of document.querySelectorAll('img[data-m]:not([src])'))lihat.observe(i)};
 new MutationObserver(pasangFoto).observe(document.body,{childList:true,subtree:true});pasangFoto();
@@ -587,23 +647,49 @@ $('xls').addEventListener('click',async()=>{const B=$('xls');B.disabled=true;B.t
   }catch(e){toast('Gagal menyiapkan Excel, cek internet')}
   B.disabled=false;B.textContent='Unduh Excel'});
 
+/* ---------- pulihkan cadangan ---------- */
+let daftarCad=[];
+const jamS=w=>{const d=new Date(w);return tglS(ymd(d))+' pukul '+String(d.getHours()).padStart(2,'0')+'.'+String(d.getMinutes()).padStart(2,'0')};
+const namaCad=c=>c.id==='pulih'?'Sebelum pemulihan terakhir':'Keadaan sebelum '+jamS(c.waktu);
+const gagalCad=e=>{if(e?.code!=='sesi'&&e?.code!=='login')toast(e?.pesan||'Butuh internet untuk memulihkan cadangan. Coba lagi')};
+$('cadB').addEventListener('click',async()=>{const s=sesi,b=$('cadB');if(!TOKEN||b.disabled)return;b.disabled=true;
+  try{daftarCad=(await api('/api/cadangan',{},25000,s)).daftar;
+    if(!daftarCad.length)return toast('Belum ada cadangan. Cadangan dibuat otomatis setiap hari kamu mencatat');
+    dlg('Pulihkan cadangan','<p class="hint">Pilih keadaan yang ingin dikembalikan. Kamu bisa membandingkan isinya dulu.</p>'
+      +daftarCad.map(c=>`<button type="button" class="ln lnb" data-cad="${esc(c.id)}"><span class="t"><b>${esc(namaCad(c))}</b>${c.id==='pulih'?`<small>${esc(jamS(c.waktu))}</small>`:''}</span></button>`).join(''),()=>{})}
+  catch(e){gagalCad(e)}finally{b.disabled=false}});
+async function formCadangan(id){const s=sesi,c=daftarCad.find(x=>x.id===id);if(!c)return;let r;
+  try{r=await api('/api/cadangan?id='+encodeURIComponent(id),{},25000,s)}catch(e){return gagalCad(e)}
+  const kolom=[['tx','Catatan'],['akun','Dompet'],['hutang','Hutang dan pinjaman'],['rutin','Rutin'],['paket','Paket COD']];
+  dlg(namaCad(c),`<div class="ln cad"><span class="t"><small>Isi</small></span><small>Cadangan</small><small>Sekarang</small></div>`
+    +kolom.map(([k,n])=>`<div class="ln cad"><span class="t">${n}</span><b>${n0(r.jumlah[k])}</b><span>${Object.keys(S[k]).length}</span></div>`).join('')
+    +`<p class="hint">${r.terakhir?'Catatan terakhir di cadangan: '+esc(tglS(r.terakhir))+'. ':''}Semua data sekarang akan diganti. Keadaan sekarang disimpan dulu sebagai "Sebelum pemulihan terakhir", jadi bisa dikembalikan. Foto yang sudah dihapus tidak ikut kembali.</p>`
+    +'<button class="save" id="cadGo">Pulihkan</button>',async()=>{const b=$('cadGo'),x=$('dX');b.disabled=x.disabled=true;b.textContent='Memulihkan…';
+      try{await s.chain;await kunciSinkron(s,async()=>{aktif(s);if(antre(s,true).length)await kirim(s,false);
+          merge(s,await api('/api/cadangan',{method:'POST',body:JSON.stringify({id,waktu:r.waktu})},60000,s))});
+        x.disabled=false;tutup();toast('Cadangan dipulihkan');flush()}
+      catch(e){if(s===sesi)gagalCad(e)}
+      finally{if(s===sesi){b.disabled=x.disabled=false;b.textContent='Pulihkan'}}})}
+
 /* ---------- mulai ---------- */
 {const h=new Date().getHours();$('greet').textContent=h<11?'Selamat pagi':h<15?'Selamat siang':h<18?'Selamat sore':'Selamat malam'}
-// index.html lama dari cache bisa bertemu app.js baru: bagian Google yang belum ada diganti elemen tersembunyi.
-for(const id of['gMasuk','gInfo','passBox','gKartu','gStatus','gBtn'])if(!$(id)){const w=document.createElement('div'),e=document.createElement('button');w.hidden=true;e.type='button';e.id=id;w.appendChild(e);w.isi=[e];document.body.appendChild(w)}
-let lmode='login',gAktif=false,gAksi='',gTunda=false;
+let lmode='login',gAktif=false,gAksi='',gTunda=false,akunSandi=null,pulihAt=0;
 const GINFO='Google ini belum terhubung ke akun Cashlog. Pilih username untuk akun baru. Sudah punya akun? Masuk dengan password, lalu hubungkan Google di menu Dompet.';
-const GPESAN={gagal:'Login Google gagal. Coba lagi',batal:'Login Google dibatalkan',terhubung:'Google terhubung',dipakai:'Akun Google ini sudah dipakai akun Cashlog lain',sudah:'Akun ini sudah terhubung ke Google lain'};
+const GPESAN={gagal:'Login Google gagal. Coba lagi',batal:'Login Google dibatalkan',terhubung:'Google terhubung',dipakai:'Akun Google ini sudah dipakai akun Cashlog lain',sudah:'Akun ini sudah terhubung ke Google lain',beda:'Pilih akun Google yang terhubung ke akun Cashlog ini'};
+const KINFO='Kode pemulihan diberikan saat kamu mendaftar atau dibuat di menu Dompet. Tidak punya kodenya? Kembali, lalu masuk dengan Google kalau akunmu sudah terhubung.';
+const tanpaG=m=>m==='google'||m==='pulih';
 function setMode(m){lmode=m;for(const b of $('lseg').children)b.classList.toggle('on',b.dataset.m===m);
-  $('lseg').hidden=m==='google';$('gInfo').hidden=m!=='google';$('gInfo').textContent=m==='google'?GINFO:'';
-  $('nameBox').hidden=$('pass2Box').hidden=m!=='signup';$('passBox').hidden=m==='google';
-  $('lockGo').textContent=m==='login'?'Masuk':'Buat akun';$('gMasuk').hidden=!gAktif||m==='google';
-  $('lPass').autocomplete=m==='signup'?'new-password':'current-password';
-  $('lswitch').innerHTML=m==='login'?'Belum punya akun? <button type="button" data-m="signup">Daftar</button>':'Sudah punya akun? <button type="button" data-m="login">Masuk</button>';
+  $('lseg').hidden=tanpaG(m);$('gInfo').hidden=!tanpaG(m);$('gInfo').textContent=m==='google'?GINFO:m==='pulih'?KINFO:'';
+  $('nameBox').hidden=m!=='signup';$('kodeBox').hidden=m!=='pulih';
+  $('passBox').hidden=m==='google';$('pass2Box').hidden=m!=='signup'&&m!=='pulih';$('lupaBtn').hidden=m!=='login';
+  const pL=$('passBox').querySelector('label');if(pL)pL.textContent=m==='pulih'?'Password baru':'Password';
+  $('lockGo').textContent=m==='login'?'Masuk':m==='pulih'?'Ganti password':'Buat akun';$('gMasuk').hidden=!gAktif||tanpaG(m);
+  $('lPass').autocomplete=m==='login'?'current-password':'new-password';
+  $('lswitch').innerHTML=m==='login'?'Belum punya akun? <button type="button" data-m="signup">Daftar</button>':m==='pulih'?'Ingat password? <button type="button" data-m="login">Masuk</button>':'Sudah punya akun? <button type="button" data-m="login">Masuk</button>';
   $('lockMsg').textContent=''}
-function cekGoogle(){$('gMasuk').hidden=!gAktif||lmode==='google';
-  fetch('/api/google').then(r=>r.ok?r.json():{}).then(j=>{gAktif=!!j.enabled;$('gMasuk').hidden=!gAktif||lmode==='google'}).catch(()=>{gAktif=false;$('gMasuk').hidden=true})}
-function lock(msg){$('lock').hidden=false;$('lockMsg').textContent=msg||'';$('lPass').value='';$('lPass2').value='';cekGoogle()}
+function cekGoogle(){$('gMasuk').hidden=!gAktif||tanpaG(lmode);
+  fetch('/api/google').then(r=>r.ok?r.json():{}).then(j=>{gAktif=!!j.enabled;$('gMasuk').hidden=!gAktif||tanpaG(lmode)}).catch(()=>{gAktif=false;$('gMasuk').hidden=true})}
+function lock(msg){$('lock').hidden=false;$('lockMsg').textContent=msg||'';$('lPass').value=$('lPass2').value=$('lKode').value='';cekGoogle()}
 function showMe(){if(!ME)return;$('greet').textContent=$('greet').textContent.split(',')[0]+', '+ME.name.split(' ')[0];renderProfil()}
 function setKartuGoogle(r){$('gBtn').disabled=false;
   if(!r?.enabled){$('gKartu').hidden=true;$('gBtn').hidden=true;$('gStatus').textContent='';gAksi='';return}
@@ -611,27 +697,125 @@ function setKartuGoogle(r){$('gBtn').disabled=false;
   if(!r.terhubung){$('gStatus').textContent='Belum terhubung';$('gBtn').textContent='Hubungkan Google';$('gBtn').hidden=false;gAksi='hubung'}
   else if(r.sandi){$('gStatus').textContent='Terhubung ke Google';$('gBtn').textContent='Putuskan Google';$('gBtn').hidden=false;gAksi='putus'}
   else{$('gStatus').textContent='Masuk lewat Google';$('gBtn').hidden=true;$('gBtn').textContent='';gAksi=''}}
+function setKartuKeamanan(r){
+  if(!r?.sandi){$('kKartu').hidden=true;$('kStatus').textContent='';pulihAt=0;return}
+  pulihAt=Number(r.pulih)||0;$('kKartu').hidden=false;
+  $('kStatus').textContent=pulihAt?'Kode pemulihan dibuat '+tglS(ymd(new Date(pulihAt))):'Belum ada kode pemulihan';
+  $('buatKode').textContent=pulihAt?'Buat kode pemulihan baru':'Buat kode pemulihan'}
+function tampilKode(kode,judul='Simpan kode pemulihan'){
+  dlg(judul,'<p class="hint">Simpan kode ini di tempat aman. Kode hanya tampil sekali ini dan dipakai kalau kamu lupa password.</p>'
+    +`<div class="kodep">${esc(kode)}</div><button type="button" class="pill more" data-salin="${esc(kode)}">Salin</button>${simpan('Sudah disimpan')}`,
+    ()=>{},null,false)}
+function formGantiPw(){const s=sesi;
+  dlg('Ganti password',F('Password lama','<input type="password" name="pw" autocomplete="current-password" maxlength="128" required>')
+    +F('Password baru','<input type="password" name="baru" autocomplete="new-password" placeholder="Minimal 8 karakter" maxlength="128" required>')
+    +F('Ulangi password baru','<input type="password" name="ulang" autocomplete="new-password" placeholder="Ketik ulang password baru" maxlength="128" required>')
+    +'<button class="save" id="gantiGo">Simpan password</button>',v=>{
+    const pw=String(v.pw||''),baru=String(v.baru||''),ulang=String(v.ulang||'');
+    if(!pw)return'Isi password lama';if(baru.length<8)return'Password baru minimal 8 karakter';if(baru.length>128)return'Password maksimal 128 karakter';
+    if(baru!==ulang)return'Password baru tidak sama';
+    return(async()=>{const b=$('gantiGo'),x=$('dX');b.disabled=x.disabled=true;b.textContent='Menyimpan…';
+      try{const jalan=s.chain.then(()=>kunciSinkron(s,async()=>{aktif(s);if(s.sedangHapus)throw{code:'jeda'};
+          const r=await api('/api/auth',{method:'POST',body:JSON.stringify({mode:'ganti',password:pw,baru})},25000,s);
+          aktif(s);if(!r.token)throw{pesan:'Gagal mengganti password'};simpanToken(s,r.token)}));
+        s.chain=jalan.catch(()=>{});await jalan;x.disabled=false;tutup();toast('Password diganti');flush()}
+      catch(e){if(s===sesi&&e?.code!=='sesi'&&e?.code!=='login'&&e?.code!=='jeda')
+        toast(e?.pesan||(e?.code==='ulang'?'Sesi baru saja diperbarui. Coba lagi':e?.code?'Gagal mengganti password. Coba lagi':'Butuh internet untuk mengganti password. Coba lagi'))}
+      finally{if(s===sesi){b.disabled=x.disabled=false;b.textContent='Simpan password'}}})()})}
+function formBuatKode(){const s=sesi;
+  dlg(pulihAt?'Buat kode pemulihan baru':'Buat kode pemulihan',
+    '<p class="hint">Kalau sudah pernah membuat kode, kode lama tidak berlaku lagi setelah kode baru dibuat.</p>'
+    +F('Password Cashlog','<input type="password" name="pw" autocomplete="current-password" maxlength="128" required>')
+    +'<button class="save" id="kodeGo">Buat kode</button>',v=>{
+    const pw=String(v.pw||'');if(!pw)return'Isi password kamu';
+    return(async()=>{const b=$('kodeGo'),x=$('dX');b.disabled=x.disabled=true;b.textContent='Membuat…';
+      try{const r=await api('/api/auth',{method:'POST',body:JSON.stringify({mode:'kode',password:pw})},25000,s);
+        aktif(s);if(!r.kode)throw{pesan:'Gagal membuat kode pemulihan'};
+        setKartuKeamanan({sandi:true,pulih:r.at||Date.now()});x.disabled=false;tutup();tampilKode(r.kode,'Kode pemulihan baru')}
+      catch(e){if(s===sesi&&e?.code!=='sesi'&&e?.code!=='login'&&e?.code!=='jeda')
+        toast(e?.pesan||(e?.code==='ulang'?'Sesi baru saja diperbarui. Coba lagi':e?.code?'Gagal membuat kode. Coba lagi':'Butuh internet untuk membuat kode. Coba lagi'))}
+      finally{if(s===sesi){b.disabled=x.disabled=false;b.textContent='Buat kode'}}})()})}
+$('gantiPw').addEventListener('click',()=>{if(TOKEN&&!sesi.sedangHapus)formGantiPw()});
+$('buatKode').addEventListener('click',()=>{if(TOKEN&&!sesi.sedangHapus)formBuatKode()});
 async function muatGoogle(){const s=sesi;
-  try{const r=await api('/api/google',{},25000,s);aktif(s);setKartuGoogle(r)}
-  catch(e){if(e?.code!=='sesi'&&e?.code!=='login')setKartuGoogle(null)}}
+  try{const r=await api('/api/google',{},25000,s);aktif(s);gAktif=!!r.enabled;akunSandi=typeof r.sandi==='boolean'?r.sandi:akunSandi;setKartuGoogle(r);setKartuKeamanan(r)}
+  catch(e){if(s===sesi){setKartuGoogle(null);setKartuKeamanan(null)}}}
 // Antrean yang belum terkirim sengaja tidak dihapus: dikirim setelah pemiliknya masuk lagi.
 // Tab lain mungkin sudah masuk dengan sesi baru; sesi itu tidak ikut dihapus.
 function signOut(msg,keluar){let simpan='';try{simpan=localStorage.getItem('bukuUang.token')||''}catch(e){}
   if(keluar?ls.get('bukuUang.me')?.username===sesi.u:simpan===TOKEN){ls.del('bukuUang.token');ls.del('bukuUang.me');ls.del(cache(sesi))}
-  clearTimeout(sesi.retry);clearTimeout(sesi.bersih);TOKEN='';ME=null;sesi=sesiBaru();S=full();closeAdd();tutup();setKartuGoogle(null);render();setMode('login');lock(msg);if(gTunda&&!keluar){gTunda=false;selesaiGoogle()}}
+  clearTimeout(sesi.retry);clearTimeout(sesi.bersih);TOKEN='';ME=null;sesi=sesiBaru();akunSandi=null;S=full();
+  kosongkanFoto();closeAdd();tutup();$('dX').disabled=false;$('dF').innerHTML='';setKartuGoogle(null);setKartuKeamanan(null);render();setMode('login');lock(msg);if(gTunda&&!keluar){gTunda=false;selesaiGoogle()}}
+function bersihkanLokalAkun(u,penyimpanan=true){const s={u},p=pref(s),f=prefFoto(s),milik=k=>k?.startsWith(p)||k?.startsWith(f);
+  for(const k of mem.keys())if(milik(k))mem.delete(k);
+  for(const k of sudah)if(milik(k))sudah.delete(k);
+  if(!penyimpanan)return;
+  const kunci=new Set([lama(s),cache(s),'bukuUang.akunId.'+u,...pilihanDompet.map(j=>prefDompet(j,u))]);
+  try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(milik(k))kunci.add(k)}}catch(e){}
+  if(ls.get('bukuUang.me')?.username===u)for(const k of[LK,...pilihanDompet.map(kunciDompet),'bukuUang.token','bukuUang.me','bukuUang.baru'])kunci.add(k);
+  for(const k of kunci)ls.del(k)}
+function akhiriHapus(s,siarkan){if(siarkan)bersihkanLokalAkun(s.u);gTunda=false;
+  $('note').value=$('kode').value=$('q').value='';$('toast').classList.remove('show');clearTimeout(tT);undo=null;
+  signOut(PESAN_HAPUS,true);
+  if(siarkan){ls.set(TERHAPUS,{u:s.u,at:Date.now()});ls.del(TERHAPUS)}}
+function jedaHapus(s){s.sedangHapus=true;clearTimeout(s.retry);clearTimeout(s.bersih)}
+function konfirmasiHapus(aksi,lanjut){const s=sesi,akhir=aksi==='hapus',tertunda=antre(s).length;
+  if(akhir)jedaHapus(s);
+  const judul='Hapus akun permanen',google='Konfirmasi lewat Google',label=()=>aksi==='mulai'?google:'Hapus permanen';
+  const isi=(akhir?'<p><b>Akun Google terverifikasi.</b></p>':'')+
+    `<p>Akun <b>${esc(s.u)}</b> dan semua datanya akan dihapus permanen. Unduh Excel dari menu Dompet jika ingin menyimpan salinan catatan.</p>
+    <ul><li>Catatan keuangan, dompet, hutang, dan paket COD</li><li>Cadangan harian dan semua foto, termasuk foto profil</li><li>Tautan Google dan sesi di semua perangkat</li></ul>`+
+    (tertunda||hanyaMem()?`<p><b>${tertunda} perubahan belum terkirim akan ikut hilang.</b></p>`:'')+
+    (aksi==='mulai'&&hanyaMem()?'<p><b>Membuka Google akan memuat ulang halaman dan menghilangkan catatan yang hanya ada di tab ini.</b></p>':'')+
+    (aksi==='delete'?F('Password Cashlog','<input type="password" name="pw" autocomplete="current-password" maxlength="128" required>'):'')+
+    `<p class="lmsg" id="hapusPesan" role="alert"></p><button class="save${aksi==='mulai'?'':' bahaya'}" id="hapusLanjut">${label()}</button><button type="button" class="del" id="hapusBatal">Batal</button>`;
+  let tertahan=false;
+  function batal(){s.sedangHapus=false;if(!tertahan)lanjut?.()}
+  dlg(judul,isi,async v=>{
+    const b=$('hapusLanjut'),m=$('hapusPesan'),c=$('hapusBatal'),x=$('dX'),mulai=aksi==='mulai';
+    let pindah=false;
+    b.disabled=c.disabled=x.disabled=true;b.textContent=mulai?'Menyiapkan…':'Menghapus…';m.textContent='';jedaHapus(s);
+    try{await s.chain;await kunciSinkron(s,async()=>{
+      aktif(s);const body=mulai?{mode:'mulai',aksi:'hapus'}:aksi==='delete'?{mode:'delete',password:v.pw}:{mode:'hapus'};
+      const r=await api(aksi==='delete'?'/api/auth':'/api/google',{method:'POST',body:JSON.stringify(body),hapus:true},25000,s);
+      if(mulai){if(!r.url)throw{pesan:'Gagal membuka konfirmasi Google'};location.assign(r.url);pindah=true}
+      else if(r.ok)akhiriHapus(s,true);else throw{pesan:'Gagal menghapus akun. Coba lagi'}
+    })}catch(e){if(s!==sesi)return;
+      if(!mulai&&(e?.code===503||e?.name==='TimeoutError'))tertahan=true;
+      if(akhir&&aksi==='hapus'&&e?.code===403){aksi='mulai';b.classList.remove('bahaya')}
+      m.textContent=e?.pesan||(e?.code===503?'Gagal menghapus akun sepenuhnya. Coba lagi sebentar':
+        e?.code===429?'Terlalu banyak percobaan. Coba lagi nanti':e?.name==='TimeoutError'?'Server belum merespons. Coba lagi':
+        e?.code?'Gagal menghapus akun. Coba lagi':'Penghapusan akun memerlukan koneksi internet. Coba lagi');
+      if(!akhir&&!tertahan){s.sedangHapus=false;pull()}
+    }finally{if(s===sesi&&!pindah){b.disabled=c.disabled=x.disabled=false;b.textContent=tertahan&&aksi!=='mulai'?'Coba lagi':label()}}
+  },batal)}
+// Tombol Kembali dari halaman Google bisa menampilkan lagi halaman lama dengan dialog yang terkunci.
+addEventListener('pageshow',e=>{if(e.persisted&&sesi.sedangHapus)location.reload()});
+$('hapusAkun').addEventListener('click',async()=>{const s=sesi,b=$('hapusAkun');if(!TOKEN||s.sedangHapus||b.disabled)return;
+  if(akunSandi===null){b.disabled=true;try{await muatGoogle()}finally{b.disabled=false}}
+  if(s!==sesi)return;
+  if(akunSandi===null)return toast('Penghapusan akun memerlukan koneksi internet');
+  if(!akunSandi&&!gAktif)return toast('Konfirmasi Google sedang tidak aktif');
+  konfirmasiHapus(akunSandi?'delete':'mulai')});
 const qs=new URLSearchParams(location.search),mauCatat=qs.has('catat'),gHasil=qs.get('google');
 if(gHasil!==null)history.replaceState(null,'','/');
-async function masuk(awal){$('lock').hidden=true;$('lPass').value=$('lPass2').value='';sesi=sesiBaru(ME.username);
+async function masuk(awal){$('lock').hidden=true;$('lPass').value=$('lPass2').value=$('lKode').value='';sesi=sesiBaru(ME.username);
+  pindahDompet(ME.username);
   // Salinan dari versi lama tidak bernama pemilik, jadi hanya dipakai kalau sesinya memang masih yang sama.
   let d=ls.get(cache(sesi));if(!d&&awal&&(d=ls.get(LK))&&!ls.set(cache(sesi),d));else ls.del(LK);
   tampilAntre(sesi,d);showMe();
+  if(awal&&gHasil==='hapus'){akunSandi=false;gAktif=true;go('akun');konfirmasiHapus('hapus',lanjutMasuk);return}
+  await lanjutMasuk()}
+async function lanjutMasuk(){const s=sesi;
   if(mauCatat&&akunSorted().length&&!$('addOv').classList.contains('show'))openAdd();
   await pull();if(TOKEN)gTunda=false;scanCheck();
   if(mauCatat&&TOKEN&&!$('addOv').classList.contains('show')&&!masuk.sudah)openAdd();masuk.sudah=1;
-  if(TOKEN&&Date.now()-ls.get('bukuUang.baru',0)>7*864e5)api('/api/auth').then(r=>{if(r.token&&TOKEN){TOKEN=r.token;try{localStorage.setItem('bukuUang.token',TOKEN)}catch(e){}ls.set('bukuUang.baru',Date.now())}}).catch(()=>{});
+  if(TOKEN&&Date.now()-ls.get('bukuUang.baru',0)>7*864e5){const awal=TOKEN;
+    api('/api/auth',{},25000,s).then(r=>{if(r.token&&s===sesi&&!s.sedangHapus&&TOKEN===awal&&!tokenBaru(s,awal))simpanToken(s,r.token)}).catch(()=>{})}
   if(TOKEN)muatGoogle()}
 async function terimaMasuk(j,baru){
-  TOKEN=j.token;ME={username:j.username,name:j.name||j.username};try{localStorage.setItem('bukuUang.token',TOKEN)}catch(e){}ls.set('bukuUang.me',ME);ls.set('bukuUang.baru',Date.now());
+  pindahDompet(ls.get('bukuUang.me')?.username);
+  TOKEN=j.token;ME={username:j.username,name:j.name||j.username};ls.set('bukuUang.me',ME);try{localStorage.setItem('bukuUang.token',TOKEN)}catch(e){}ls.set('bukuUang.baru',Date.now());
   await masuk();if(baru)toast('Akun dibuat. Selamat datang, '+ME.name.split(' ')[0]+'!');}
 async function selesaiGoogle(){
   $('lockGo').disabled=$('gMasuk').disabled=true;$('lockMsg').textContent='';
@@ -640,17 +824,18 @@ async function selesaiGoogle(){
     if(j.token)await terimaMasuk(j,false);else if(j.baru){setMode('google');$('lUser').focus()}else $('lockMsg').textContent='Gagal masuk dengan Google';
   }catch(e){$('lockMsg').textContent='Tidak bisa tersambung ke server'}
   finally{$('lockGo').disabled=$('gMasuk').disabled=false}}
-$('lseg').addEventListener('click',e=>{const b=e.target.closest('[data-m]');if(b)setMode(b.dataset.m)});
-$('lswitch').addEventListener('click',e=>{const b=e.target.closest('[data-m]');if(b)setMode(b.dataset.m)});
+$('lseg').addEventListener('click',e=>{if($('lockGo').disabled)return;const b=e.target.closest('[data-m]');if(b)setMode(b.dataset.m)});
+$('lswitch').addEventListener('click',e=>{if($('lockGo').disabled)return;const b=e.target.closest('[data-m]');if(b)setMode(b.dataset.m)});
+$('lupaBtn').addEventListener('click',()=>{if(!$('lockGo').disabled)setMode('pulih')});
 $('eye').addEventListener('click',()=>{const t=$('lPass').type==='password';$('lPass').type=$('lPass2').type=t?'text':'password';$('eye').textContent=t?'Tutup':'Lihat'});
-$('gMasuk').addEventListener('click',async()=>{const b=$('gMasuk');
+$('gMasuk').addEventListener('click',async()=>{const b=$('gMasuk');if(b.disabled||$('lockGo').disabled)return;
   if([...mem.keys()].some(k=>k.startsWith('bukuUang.op.'))){$('lockMsg').textContent='Ada catatan yang hanya tersimpan di tab ini. Masuk dengan password dulu supaya tidak hilang.';return}
-  b.disabled=true;$('lockMsg').textContent='';
+  b.disabled=$('lockGo').disabled=true;$('lockMsg').textContent='';
   try{const r=await fetch('/api/google',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({mode:'mulai'})});
     const j=await r.json().catch(()=>({}));if(!r.ok||!j.url){$('lockMsg').textContent=j.error||'Gagal masuk dengan Google';return}
     location.assign(j.url);
   }catch(e){$('lockMsg').textContent='Tidak bisa tersambung ke server'}
-  finally{b.disabled=false}});
+  finally{b.disabled=$('lockGo').disabled=false}});
 $('gBtn').addEventListener('click',async()=>{const s=sesi,b=$('gBtn');
   if(gAksi==='hubung'){if(hanyaMem())return toast(pesanMem);
     dlg('Hubungkan Google',F('Password Cashlog','<input type="password" name="pw" autocomplete="current-password" required>')+simpan('Lanjut ke Google'),v=>{hubungGoogle(s,v.pw)})}
@@ -662,15 +847,22 @@ async function hubungGoogle(s,password){const b=$('gBtn');b.disabled=true;
     try{const r=await api('/api/google',{method:'POST',body:JSON.stringify({mode:'mulai',password})},25000,s);aktif(s);if(hanyaMem())return toast(pesanMem);if(r.url)location.assign(r.url);else toast('Gagal menghubungkan Google')}
     catch(e){if(e?.code!=='sesi'&&e?.code!=='login')toast(e?.code===403?'Password salah':e?.code===429?'Terlalu banyak percobaan. Coba lagi nanti':'Gagal menghubungkan Google')}
     finally{if(s===sesi)b.disabled=false}}
-$('lockF').addEventListener('submit',async e=>{e.preventDefault();
-  const username=$('lUser').value.trim().toLowerCase(),password=$('lPass').value,name=$('lName').value.trim(),m=t=>void($('lockMsg').textContent=t);
+$('lockF').addEventListener('submit',async e=>{e.preventDefault();if($('lockGo').disabled)return;
+  const mode=lmode,username=$('lUser').value.trim().toLowerCase(),password=$('lPass').value,name=$('lName').value.trim(),kode=$('lKode').value.trim(),m=t=>void($('lockMsg').textContent=t);
   if(!/^[a-z0-9_.]{3,24}$/.test(username))return m('Username 3–24 karakter: huruf kecil, angka, titik, atau garis bawah');
-  if(lmode!=='google'&&password.length<8)return m('Password minimal 8 karakter');
-  if(lmode==='signup'){if(!name)return m('Isi nama kamu');if(password!==$('lPass2').value)return m('Password tidak sama')}
+  if(mode==='pulih'&&!kode)return m('Isi kode pemulihan');
+  if(mode!=='google'&&password.length<8)return m('Password minimal 8 karakter');
+  if(mode!=='google'&&password.length>128)return m('Password maksimal 128 karakter');
+  if(mode==='signup'&&!name)return m('Isi nama kamu');
+  if((mode==='signup'||mode==='pulih')&&password!==$('lPass2').value)return m('Password tidak sama');
   $('lockGo').disabled=true;m('');
-  try{const r=await fetch(lmode==='google'?'/api/google':'/api/auth',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(lmode==='google'?{mode:'daftar',username}:{mode:lmode,username,password,name})});
+  try{const body=mode==='google'?{mode:'daftar',username}:mode==='pulih'?{mode:'pulih',username,kode,baru:password}:{mode,username,password,name};
+    const r=await fetch(mode==='google'?'/api/google':'/api/auth',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
     const j=await r.json().catch(()=>({}));if(!r.ok||!j.token)return m(j.error||'Gagal, coba lagi');
-    await terimaMasuk(j,lmode!=='login');
+    // Kode hanya ada di jawaban ini, jadi ditampilkan tanpa menunggu sinkronisasi.
+    const selesai=terimaMasuk(j,!j.kode&&mode!=='login');
+    if(j.kode)tampilKode(j.kode,mode==='pulih'?'Kode pemulihan baru':'Simpan kode pemulihan');
+    await selesai;
   }catch(e){m('Tidak bisa tersambung ke server')}
   finally{$('lockGo').disabled=false}});
 $('logout').addEventListener('click',()=>{const n=antre(sesi).length,t=TOKEN;
@@ -678,8 +870,8 @@ $('logout').addEventListener('click',()=>{const n=antre(sesi).length,t=TOKEN;
   signOut('',true);
   if(t)fetch('/api/auth',{method:'POST',keepalive:true,headers:{'content-type':'application/json',authorization:'Bearer '+t},body:JSON.stringify({mode:'logout'})}).catch(()=>{})});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&TOKEN)pull()});
-setType('out');$('tgl').value=today();setKartuGoogle(null);render();
+setType('out');$('tgl').value=today();setKartuGoogle(null);setKartuKeamanan(null);render();
 if(TOKEN&&ME){gTunda=gHasil==='masuk';if(gHasil&&!gTunda&&GPESAN[gHasil])toast(GPESAN[gHasil]);masuk(true)}
-else{setMode('login');lock(gHasil==='gagal'||gHasil==='batal'?GPESAN[gHasil]:'');if(gHasil==='masuk'){if(!TOKEN)selesaiGoogle()}else if(gHasil&&gHasil!=='gagal'&&gHasil!=='batal'&&GPESAN[gHasil])toast(GPESAN[gHasil])}
+else{setMode('login');lock(gHasil==='hapus'?'Masuk kembali untuk menghapus akun':gHasil==='gagal'||gHasil==='batal'?GPESAN[gHasil]:'');if(gHasil==='masuk'){if(!TOKEN)selesaiGoogle()}else if(gHasil&&gHasil!=='gagal'&&gHasil!=='batal'&&GPESAN[gHasil])toast(GPESAN[gHasil])}
 if('serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
 }

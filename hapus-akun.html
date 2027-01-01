@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Panduan menghapus akun Cashlog dan data yang terkait secara permanen.">
+<meta name="theme-color" content="#f1f2ee" media="(prefers-color-scheme:light)"><meta name="theme-color" content="#0e110c" media="(prefers-color-scheme:dark)">
+<link rel="icon" href="/icon-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<title>Hapus akun Cashlog</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f1f2ee,#0e110c);--card:light-dark(#fff,#181c15);--ink:light-dark(#141712,#eef2e8);--mute:light-dark(#62685b,#a6af9d)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 "Plus Jakarta Sans",system-ui,sans-serif}
+main{max-width:560px;margin:auto;padding:24px 16px 48px}
+header,section{border-radius:24px;padding:20px}
+header{background:#cdef7a;color:#17210b}
+header p{margin:0;font-weight:700}
+h1{margin:4px 0 0;font-size:clamp(24px,6vw,34px);line-height:1.2}
+h2{margin:0;font-size:18px}
+section{margin-top:12px;background:var(--card)}
+ol,ul{margin:10px 0 0;padding-left:22px}
+li+li{margin-top:6px}
+section p{color:var(--mute);margin:8px 0 0}
+.buka{display:inline-grid;place-items:center;min-height:44px;padding:0 16px;margin-top:14px;border-radius:18px;background:light-dark(#1f7a3a,#8fdc5c);color:light-dark(#fff,#17210b);font-weight:800;text-decoration:none}
+</style>
+</head>
+<body>
+<main>
+  <header><p>Cashlog</p><h1>Hapus akun permanen</h1></header>
+  <section>
+    <h2>Cara menghapus akun</h2>
+    <ol>
+      <li>Buka Cashlog dan masuk ke akun yang ingin dihapus.</li>
+      <li>Buka menu <b>Dompet</b>, lalu ketuk <b>Hapus akun permanen</b>.</li>
+      <li>Jika akun punya password, masukkan password Cashlog. Jika akun hanya memakai Google, ketuk <b>Konfirmasi lewat Google</b> dan pilih akun Google yang terhubung.</li>
+      <li>Ketuk <b>Hapus permanen</b>. Jika ingin menyimpan salinan catatan, pilih <b>Unduh Excel</b> di menu Dompet sebelum menghapus akun.</li>
+    </ol>
+    <a class="buka" href="/">Buka Cashlog</a>
+  </section>
+  <section>
+    <h2>Data yang dihapus</h2>
+    <ul>
+      <li>Profil akun, termasuk username, nama, hash password dan kode pemulihan, serta foto profil.</li>
+      <li>Dompet, transaksi, hutang dan piutang, transaksi rutin, paket COD, kategori, dan batas belanja.</li>
+      <li>Semua cadangan harian hingga tujuh hari terakhir.</li>
+      <li>Semua foto, termasuk foto struk dan album lampiran.</li>
+      <li>Tautan akun Google dan semua sesi login di semua perangkat.</li>
+    </ul>
+  </section>
+  <section>
+    <h2>Penyimpanan setelah akun dihapus</h2>
+    <p>Setelah penghapusan selesai, Cashlog tidak menyimpan data pribadi atau keuangan akun di server. Penghitung percobaan keamanan disimpan dengan kunci ber-hash, tanpa data pribadi mentah, dan kedaluwarsa otomatis dalam 15–60 menit.</p>
+    <p>Perangkat lain kehilangan akses ke akun saat Cashlog kembali terhubung ke internet. Catatan yang hanya tersimpan secara offline dapat tetap ada di perangkat tersebut.</p>
+  </section>
+</main>
+</body>
+</html>
