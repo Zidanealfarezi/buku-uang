@@ -130,6 +130,23 @@ test('pembayaran hutang tidak bisa diubah melebihi sisa pokok', async () => {
   assert.equal(await ubah(70000), 70000);
 });
 
+test('jumlah hutang tidak bisa diubah menjadi kurang dari yang sudah dibayar', async () => {
+  const s = new Server({ akun: AKUN, hutang: { h1: { app: 'Andi', jml: 100000, luar: 20000 } }, tx: { b1: { jenis: 'out', jml: 30000, tgl: '2026-01-01', dari: 'cash', hut: 'h1' } } }), t = buka(s); await tenang();
+  const ubah = async n => { t.klik({ hut: 'h1' }); await t.isiDialog({ app: 'Andi', jml: String(n), tgl: '', ket: '' }); await tenang(); return s.data.budi.hutang.h1.jml; };
+  assert.equal(await ubah(49999), 100000); assert.match(t.$('toastT').textContent, /50\.000/);
+  assert.equal(await ubah(50000), 50000);
+});
+test('hutang lama yang terlanjur lebih kecil dari pembayarannya tetap bisa diubah catatannya', async () => {
+  const s = new Server({ akun: AKUN, hutang: { h1: { app: 'Andi', jml: 10000, luar: 20000 } } }), t = buka(s); await tenang();
+  t.klik({ hut: 'h1' }); await t.isiDialog({ app: 'Andi', jml: '10000', tgl: '', ket: 'baru' }); await tenang();
+  assert.equal(s.data.budi.hutang.h1.ket, 'baru');
+});
+test('hutang yang ditandai lunas tidak bisa dikecilkan', async () => {
+  const s = new Server({ akun: AKUN, hutang: { h1: { app: 'Andi', jml: 10000, lunas: true } } }), t = buka(s); await tenang();
+  t.klik({ hut: 'h1' }); await t.isiDialog({ app: 'Andi', jml: '5000', tgl: '', ket: '' }); await tenang();
+  assert.equal(s.data.budi.hutang.h1.jml, 10000);
+});
+
 /* 8: XSS */
 test('nama penalang COD tidak masuk sebagai HTML', async () => {
   const x = '<img src=x onerror=alert(1)>';
@@ -153,6 +170,20 @@ test('foto tidak dihapus dari server sebelum perubahan catatan tersimpan', async
   assert.deepEqual(s.data.budi.tx.t1.album, ['foto-2']);
   assert.deepEqual(s.hapus, ['foto-1']);
   assert.equal(simpan, null);
+});
+const campurFoto = () => { const x = (ket, o) => ({ jenis: 'out', jml: 1000, tgl: '2026-01-01', dari: 'cash', ket, ...o });
+  return new Server({ akun: AKUN, tx: { a: x('punya-album', { album: ['f1'] }), b: x('punya-struk', { foto: 'f2' }), c: x('tanpa-foto', {}), d: x('album-kosong', { album: [] }) } }); };
+test('filter Ada foto mencakup foto album', async () => {
+  const t = buka(campurFoto()); await tenang(); t.klik({ fil: 'foto' });
+  const h = t.$('riw').innerHTML;
+  assert.match(h, /punya-album/); assert.match(h, /punya-struk/); assert.doesNotMatch(h, /tanpa-foto|album-kosong/);
+});
+test('ekspor Excel menandai catatan yang punya foto album', async () => {
+  const lembar = {}, XLSX = { utils: { book_new: () => ({}), aoa_to_sheet: rows => ({ rows }), book_append_sheet: (_, s, n) => { lembar[n] = s.rows; } }, write: () => '' };
+  const t = buka(campurFoto(), { tambahan: { window: { XLSX }, XLSX, Blob } }); await tenang();
+  await t.$('xls').picu('click'); await tenang();
+  const [judul, ...baris] = lembar.Transaksi, k = judul.indexOf('Catatan'), f = judul.indexOf('Ada foto');
+  assert.deepEqual(Object.fromEntries(baris.map(b => [b[k], b[f]])), { 'punya-album': 'Ya', 'punya-struk': 'Ya', 'tanpa-foto': '', 'album-kosong': '' });
 });
 test('hapus catatan lalu batalkan: fotonya tetap ada', async t0 => {
   let kini = Date.now(); t0.mock.method(Date, 'now', () => kini);

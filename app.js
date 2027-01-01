@@ -141,7 +141,8 @@ function rekap(pre){let i=0,o=0;const c={},ci={};for(const t of Object.values(S.
   if(t.jenis==='in'){i+=n;ci[k]=(ci[k]||0)+n}if(t.jenis==='out'){o+=n;c[k]=(c[k]||0)+n}}return{i,o,c,ci}}
 let PAY={};
 function hitungBayar(){PAY={};for(const t of Object.values(S.tx))if(t.hut)PAY[t.hut]=(PAY[t.hut]||0)+n0(t.jml)}
-const dibayar=(id,d)=>d.lunas?n0(d.jml):Math.min(n0(d.jml),n0(d.luar)+(PAY[id]||0));
+const terbayar=(id,d)=>d.lunas?n0(d.jml):n0(d.luar)+(PAY[id]||0);
+const dibayar=(id,d)=>Math.min(n0(d.jml),terbayar(id,d));
 const sisa=(id,d)=>n0(d.jml)-dibayar(id,d);
 const hutangArah=a=>Object.entries(S.hutang).filter(([,d])=>(d.arah||'aku')===a);
 
@@ -220,7 +221,7 @@ function renderStat(){
   $('cats2').innerHTML=(ks.length?ks.map(k=>{const v=r.c[k]||0,b=n0(B[k]),q=b?v/b:v/cm;return`<button class="catr${b&&v>b?' over':b&&q>=.8?' near':''}" data-batas="${esc(k)}"${th?' disabled':''}><div class="h"><span>${esc(k)}</span><span>${rp(v)}</span></div><div class="tr"><i style="width:${Math.min(100,q*100)}%"></i></div>${b?`<small>${v>b?'Lewat '+rp(v-b)+' dari batas ':'Sisa '+rp(b-v)+' dari batas '}${rp(b)}</small>`:''}</button>`}).join(''):'<p class="hint">Belum ada pengeluaran</p>')+(th?'':'<button type="button" class="pill more" data-batas="">+ Batas belanja</button>');
   renderRiw();
 }
-const FIL={semua:['Semua',()=>1],cek:['Perlu dicek',t=>t.cek],kode:['Ada kode',t=>t.kode||t.resi],foto:['Ada foto',t=>t.foto]};
+const FIL={semua:['Semua',()=>1],cek:['Perlu dicek',t=>t.cek],kode:['Ada kode',t=>t.kode||t.resi],foto:['Ada foto',t=>rujukan(t).length]};
 function renderRiw(){
   $('fil').innerHTML=Object.entries(FIL).map(([k,[n]])=>`<button class="pill${k===filt?' on':''}" data-fil="${k}">${n}</button>`).join('')+(hariF?`<button class="pill on" data-hari="">${tglS(hariF)} ×</button>`:'');
   const q=$('q').value.trim().toLowerCase(),qd=/^(rp)?[\d.\s]+$/i.test(q)?q.replace(/\D/g,''):'',luas=q||filt!=='semua';
@@ -436,7 +437,9 @@ function formHutang(id){const d=id?S.hutang[id]:null,aku=(d?d.arah||'aku':hutV)=
    +(d?'':(aku?F('Cicilan',pilih('x',[...Array(24)].map((_,k)=>[k+1,k?`${k+1} kali, tiap bulan`:'Sekali bayar']))):'')+F(aku?'Uangnya masuk ke':'Uangnya dari',`<select name="akun"><option value="">Tidak mengubah saldo</option>${optAkun()}</select>`))
    +F('Catatan',inp('ket',d?.ket,'','maxlength="80"'))+(d?.foto?`<button type="button" class="pill more" data-foto="${esc(d.foto)}">Lihat foto</button>`:'')+simpan()
    +(b?`<button type="button" class="pill more" data-bbayar="${esc(id)}">Batalkan pembayaran ${rp(b)}</button>`:'')+(d?hapusB():''),
-   v=>{const n=digit(v.jml);if(!v.app.trim()||!n)return'Isi nama dan jumlahnya';const base={...(d||{}),app:v.app.trim(),jml:n,tgl:v.tgl,ket:v.ket.trim()};delete base.cek;
+   v=>{const n=digit(v.jml);if(!v.app.trim()||!n)return'Isi nama dan jumlahnya';
+     if(d&&n!==n0(d.jml)){const min=terbayar(id,S.hutang[id]||d);if(n<min)return'Sudah dibayar '+rp(min)+', jumlahnya tidak bisa kurang dari itu'}
+     const base={...(d||{}),app:v.app.trim(),jml:n,tgl:v.tgl,ket:v.ket.trim()};delete base.cek;
      if(d){put('hutang',id,base);return}
      if(!aku)base.arah='mereka';const x=+v.x||1,o=[];if(x>1&&!v.tgl)return'Isi jatuh tempo cicilan pertama';if(v.akun)base.pokok=true;
      for(let k=0;k<x;k++)o.push({col:'hutang',id:'h'+uid()+k,obj:{...base,tgl:x>1?tambahBulan(v.tgl,k):v.tgl,ket:(base.ket+(x>1?` ${k+1}/${x}`:'')).trim()}});
@@ -573,7 +576,7 @@ $('xls').addEventListener('click',async()=>{const B=$('xls');B.disabled=true;B.t
       for(const k in s)if(k[0]!=='!'&&s[k].t==='n'&&!s[k].z)s[k].z='#,##0';
       s['!autofilter']={ref:s['!ref']};X.utils.book_append_sheet(w,s,n)};
     const tg=s=>s?{t:'n',v:Date.UTC(+s.slice(0,4),+s.slice(5,7)-1,+s.slice(8,10))/864e5+25569,z:'dd/mm/yyyy'}:'',J={in:'Masuk',out:'Keluar',mv:'Pindah'};
-    tambah('Transaksi',[['Tanggal','Jenis','Kategori','Catatan','Masuk','Keluar','Dipindah','Dari dompet','Ke dompet','Sumber','Kode transaksi','No. resi','Ada foto','Status'],...txList().reverse().map(([,t])=>[tg(t.tgl),J[t.jenis],t.kat||'',t.ket||'',t.jenis==='in'?n0(t.jml):'',t.jenis==='out'?n0(t.jml):'',t.jenis==='mv'?n0(t.jml):'',t.talang?'Dibayar '+t.talang:t.dari?nm(t.dari):'',t.ke?nm(t.ke):'',t.sumber||'',t.kode||'',t.resi||'',t.foto?'Ya':'',t.cek?'Perlu dicek':t.netral?'Pokok pinjaman':''])],[12,9,16,30,13,13,13,14,14,11,24,22,9,15]);
+    tambah('Transaksi',[['Tanggal','Jenis','Kategori','Catatan','Masuk','Keluar','Dipindah','Dari dompet','Ke dompet','Sumber','Kode transaksi','No. resi','Ada foto','Status'],...txList().reverse().map(([,t])=>[tg(t.tgl),J[t.jenis],t.kat||'',t.ket||'',t.jenis==='in'?n0(t.jml):'',t.jenis==='out'?n0(t.jml):'',t.jenis==='mv'?n0(t.jml):'',t.talang?'Dibayar '+t.talang:t.dari?nm(t.dari):'',t.ke?nm(t.ke):'',t.sumber||'',t.kode||'',t.resi||'',rujukan(t).length?'Ya':'',t.cek?'Perlu dicek':t.netral?'Pokok pinjaman':''])],[12,9,16,30,13,13,13,14,14,11,24,22,9,15]);
     const bl=[...new Set(Object.values(S.tx).map(t=>(t.tgl||'').slice(0,7)))].filter(Boolean).sort();
     tambah('Ringkasan bulanan',[['Bulan','Masuk','Keluar','Selisih'],...bl.map(m=>{const r=rekap(m);return[BULAN[+m.slice(5)-1]+' '+m.slice(0,4),r.i,r.o,r.i-r.o]})],[18,14,14,14]);
     const s=balances();tambah('Saldo dompet',[['Dompet','Jenis','Saldo awal','Saldo sekarang'],...akunSorted().map(([id,a])=>[a.nama,a.jenis==='titip'?'Titip':'Siap pakai',n0(a.awal),s[id]])],[18,12,14,16]);

@@ -82,7 +82,7 @@ class Elemen {
   setAttribute() {} removeAttribute() {} focus() {} scrollIntoView() {} appendChild(e) { this.pasang?.(e); } remove() {}
 }
 
-export function buka(server, { ls = new Penyimpanan(), masuk = 'budi', jam, kunci = true, konfirmasi = () => true, search = '', tanpa = [] } = {}) {
+export function buka(server, { ls = new Penyimpanan(), masuk = 'budi', jam, kunci = true, konfirmasi = () => true, search = '', tanpa = [], tambahan = {} } = {}) {
   if (masuk && !ls.getItem('bukuUang.token')) { ls.setItem('bukuUang.token', 't-' + masuk); ls.setItem('bukuUang.me', JSON.stringify({ username: masuk, name: masuk })); ls.setItem('bukuUang.baru', String(Date.now())); }
   const el = {}, $ = id => el[id] ??= new Elemen(id), dok = new Elemen(), jendela = new Elemen(), waktu = [];
   Object.assign(dok, { getElementById: id => tanpa.includes(id) && !el[id] ? null : $(id), querySelectorAll: () => [], createElement: () => new Elemen(), body: new Elemen(), head: new Elemen(), visibilityState: 'visible' });
@@ -96,7 +96,7 @@ export function buka(server, { ls = new Penyimpanan(), masuk = 'budi', jam, kunc
     navigator: kunci ? { locks: server.locks ??= locks() } : {}, location: loc, history: hist, scrollTo() {}, confirm: konfirmasi, IntersectionObserver: Kosong, MutationObserver: Kosong,
     FormData: class { *[Symbol.iterator]() { yield* Object.entries(nilai); } },
     setTimeout: (f, ms) => { const t = { f, ms }; waktu.push(t); return t; }, clearTimeout: t => { const i = waktu.indexOf(t); if (i >= 0) waktu.splice(i, 1); },
-    addEventListener: (...a) => jendela.addEventListener(...a), fetch: (...a) => server.fetch(...a) };
+    addEventListener: (...a) => jendela.addEventListener(...a), fetch: (...a) => server.fetch(...a), ...tambahan };
   const tab = { $, ls, jendela, waktu, pindah, riwayat, loc,
     klik: dataset => { const b = new Elemen(); b.dataset = dataset; return dok.picu('click', { target: { closest: () => b } }); },
     isiDialog: v => { nilai = v; return $('dF').picu('submit'); },
